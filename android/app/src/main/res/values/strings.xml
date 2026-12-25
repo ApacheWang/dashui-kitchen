@@ -4,4 +4,6 @@
     <string name="title_activity_main">大睡食堂</string>
     <string name="package_name">com.dashuikitchen.app</string>
     <string name="custom_url_scheme">com.dashuikitchen.app</string>
+    <string name="accessibility_service_label">大睡食堂 · 自动点外卖 Agent</string>
+    <string name="accessibility_service_description">仅在你点击「一键自动点到付款页」时启动，自动在外卖 App 内搜索菜品、挑选门店、加购并填写少油少盐备注，在付款前强制自动停止交由你本人确认。空闲时完全休眠，不收集隐私数据。</string>
 </resources>

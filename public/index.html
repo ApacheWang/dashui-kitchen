@@ -123,6 +123,22 @@
               <button class="mode-chip" data-agent-mode="late">🌙 20点后晚归救急</button>
             </div>
 
+            <!-- Native Accessibility Auto-Order Status Bar -->
+            <div class="auto-order-bar" id="auto-order-bar">
+              <div class="auto-order-left">
+                <span class="auto-dot" id="auto-order-dot"></span>
+                <span id="auto-order-status-text">正在检测原生自动点外卖引擎...</span>
+              </div>
+              <div class="auto-order-right">
+                <select id="auto-order-platform" aria-label="默认自动点单平台">
+                  <option value="meituan">美团外卖</option>
+                  <option value="eleme">饿了么 / 淘宝闪购</option>
+                  <option value="jd">京东秒送</option>
+                </select>
+                <button type="button" class="ghost-btn small" id="btn-grant-a11y">开启无障碍授权</button>
+              </div>
+            </div>
+
             <form class="agent-input-row" id="agent-form">
               <input
                 type="text"

@@ -111,6 +111,48 @@ export async function openExternalDeliveryApp(platform, keyword) {
   return isMobile ? 'app' : 'web';
 }
 
+export async function getTakeoutAgentStatus() {
+  try {
+    const plugin = getCap()?.Plugins?.TakeoutAgent;
+    if (plugin?.getStatus) {
+      return await plugin.getStatus();
+    }
+  } catch {
+    // web fallback
+  }
+  return {
+    accessibilityEnabled: false,
+    running: false,
+    statusMessage: '浏览器预览模式（安装 Android App 解锁自动点单到付款页）',
+    installedPlatforms: [],
+    webOnly: true,
+  };
+}
+
+export async function openTakeoutAccessibilitySettings() {
+  const plugin = getCap()?.Plugins?.TakeoutAgent;
+  if (plugin?.openAccessibilitySettings) {
+    await plugin.openAccessibilitySettings();
+    return true;
+  }
+  return false;
+}
+
+export async function startNativeAutoOrder(options) {
+  const plugin = getCap()?.Plugins?.TakeoutAgent;
+  if (!plugin?.startAutoOrder) {
+    return { started: false, webOnly: true, message: '请在 Android 原生 App 中使用「一键自动点到付款页」功能' };
+  }
+  return await plugin.startAutoOrder(options);
+}
+
+export async function stopNativeAutoOrder() {
+  const plugin = getCap()?.Plugins?.TakeoutAgent;
+  if (plugin?.stopAutoOrder) {
+    await plugin.stopAutoOrder();
+  }
+}
+
 export async function sharePosterCanvas(canvas, filename, title = '我的大睡理论践行日报') {
   const Share = getCap()?.Plugins?.Share;
   const Filesystem = getCap()?.Plugins?.Filesystem;

@@ -33,6 +33,9 @@ import {
   scheduleDailyBigSleepReminders,
   openExternalDeliveryApp,
   sharePosterCanvas,
+  getTakeoutAgentStatus,
+  openTakeoutAccessibilitySettings,
+  startNativeAutoOrder,
 } from './native-bridge.js';
 
 let state = loadState();
@@ -243,6 +246,14 @@ function renderAgentRecommendation() {
               </div>
               <p class="muted-sm">${esc(item.reason)}</p>
               <div class="agent-note-box">📋 ${esc(item.orderNote)}</div>
+              <button
+                type="button"
+                class="auto-order-cta"
+                data-auto-order="1"
+                data-keyword="${esc(item.searchKeyword)}"
+                data-dish="${esc(item.name)}"
+                data-note="${esc(item.orderNote)}"
+              >🤖 一键自动点到付款页（付款前自动停手）</button>
               <div class="platform-btns">
                 ${DELIVERY_PLATFORMS.map(
                   (p) =>
@@ -866,6 +877,36 @@ function bindEvents() {
       return;
     }
 
+    // Native Accessibility One-Click Auto-Order to Checkout!
+    const autoOrderBtn = e.target.closest('[data-auto-order]');
+    if (autoOrderBtn) {
+      hapticTap('Heavy');
+      const platform = $('#auto-order-platform')?.value || 'meituan';
+      const keyword = autoOrderBtn.dataset.keyword || '';
+      const dishName = autoOrderBtn.dataset.dish || keyword;
+      const orderNote = autoOrderBtn.dataset.note || '少油少盐免辣';
+      const budget = Number($('#agent-budget-input')?.value) || 35;
+
+      startNativeAutoOrder({
+        platform,
+        keyword,
+        dishName,
+        orderNote,
+        budget,
+        aiBaseUrl: state.settings.ai?.baseUrl || '',
+        aiModel: state.settings.ai?.model || '',
+        aiApiKey: state.settings.ai?.apiKey || '',
+      }).then((res) => {
+        if (res?.needPermission) {
+          showToast('🔐 请先开启「大睡食堂 · 自动点外卖 Agent」无障碍开关（3秒搞定）');
+          openTakeoutAccessibilitySettings();
+        } else {
+          showToast(res?.message || '已触发自动点单');
+        }
+      });
+      return;
+    }
+
     // Launch delivery platform
     const launchBtn = e.target.closest('[data-launch-platform]');
     if (launchBtn) {
@@ -1380,6 +1421,16 @@ function bindEvents() {
     showToast('已重置为初始示例数据');
   });
 
+  $('#btn-grant-a11y').addEventListener('click', async () => {
+    hapticTap('Medium');
+    const opened = await openTakeoutAccessibilitySettings();
+    if (!opened) {
+      showToast('请在 Android 原生 App 内点击开启无障碍自动点单授权');
+    } else {
+      showToast('👉 请在「已下载的应用」里打开「大睡食堂 · 自动点外卖 Agent」');
+    }
+  });
+
   // Cook mode controls
   $('#btn-exit-cook').addEventListener('click', stopCookMode);
   $('#btn-cook-prev').addEventListener('click', () => {
@@ -1410,10 +1461,44 @@ function bindEvents() {
   });
 }
 
+async function refreshTakeoutAgentBar() {
+  const status = await getTakeoutAgentStatus();
+  const dot = $('#auto-order-dot');
+  const txt = $('#auto-order-status-text');
+  const btn = $('#btn-grant-a11y');
+  if (!dot || !txt || !btn) return;
+
+  if (status.webOnly) {
+    dot.classList.remove('ready');
+    txt.textContent = '原生自动点外卖（装 Android App 后支持自动搜店加购到付款页）';
+    btn.classList.add('hidden');
+    return;
+  }
+
+  if (status.accessibilityEnabled) {
+    dot.classList.add('ready');
+    const plats = (status.installedPlatforms || []).length;
+    const llmTag = state.settings.ai?.apiKey ? ' · AI 看屏规划已激活' : ' · 零Key极速引擎';
+    txt.textContent = `自动点外卖 Agent 就绪（检测到 ${plats} 个外卖平台${llmTag}，付款前自动停手）`;
+    btn.textContent = '无障碍设置';
+  } else {
+    dot.classList.remove('ready');
+    txt.textContent = '开启无障碍权限后，可一键自动搜店加购并填「少油少盐」备注到付款页';
+    btn.textContent = '去开启（3秒）';
+    btn.classList.remove('hidden');
+  }
+}
+
 // Init
 applyTheme();
 bindEvents();
 renderToday();
+refreshTakeoutAgentBar();
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshTakeoutAgentBar();
+});
+window.addEventListener('focus', refreshTakeoutAgentBar);
 
 // Refresh countdown every 30s
 setInterval(() => {
