@@ -52,17 +52,17 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0-apk
-          name: 大睡食堂 DaShui Kitchen v1.1.0 (Android 自动点外卖 Agent 版)
+          tag_name: v1.2.0-apk
+          name: 大睡食堂 DaShui Kitchen v1.2.0 (DSH-Go 风格手机端延年益寿 Agent)
           body: |
-            🌙 **大睡食堂 · DaShui Kitchen v1.1.0 原生手机版**
+            🌙 **大睡食堂 · DaShui Kitchen v1.2.0 原生手机版**
 
             > AI 时代身体最重要：电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿（饮食、喝水、睡眠）。
 
-            - 🤖 **新增路线 A 原生无障碍「一键自动点外卖到付款页」引擎**：自动拉起美团外卖 / 饿了么 / 京东秒送，自动搜索、选店、加购、填少油少盐备注，并在付款前强制自动停手交还人工确认，顶部常驻「⏹ 停止」悬浮条随时接管（支持纯本地规则 + BYOK 大模型看屏双引擎！）
-            - 📦 体积约 **7 MB**（对比 278MB 重型容器壳轻 35 倍+）
-            - 🔔 系统级本地定时提醒（喝大水 / 晚饭 3 小时封筷红线 / 断电大睡）
-            - 📸 全系真实高清美食实拍图 + 3:4 小红书战报海报系统分享
+            - ✨ **全新参考 DSH-Go 原生对话式 Agent 界面**：极简玻璃顶栏 + 侧滑抽屉 + 6 套主题配色（陶土/雾蓝/松石/鼠尾草/琥珀/石墨）+ 悬浮输入胶囊 + 语音听写 + 折叠工具执行条
+            - 🐹 **输入框上方交互桌宠「大睡卡皮巴拉」**：实时呼吸打盹、干活忙碌摆动、喝水/打卡开心弹跳、戳它说金句、三连击挠痒痒冒爱心
+            - 🤖 **原生无障碍「一键自动点外卖到付款页」**：自动拉起美团外卖 / 饿了么 / 京东秒送，搜店加购填防反酸备注，付款前强制自动停手 + 顶部悬浮「⏹ 停止」随时接管
+            - 📸 **全真实高清美食实拍图 + 3:4 小红书海报 + ~7MB 超轻量 APK**
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

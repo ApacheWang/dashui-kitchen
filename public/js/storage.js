@@ -37,6 +37,7 @@ function createDefaultState() {
       veggieGoalG: 400,
       proteinGoalG: 70,
       theme: 'auto', // 'light' | 'dark' | 'auto'
+      accent: 'terracotta', // 'terracotta' | 'mistblue' | 'teal' | 'sage' | 'amber' | 'graphite'
       nickname: '大睡理论践行者',
       ai: {
         baseUrl: '',

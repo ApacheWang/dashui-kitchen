@@ -34,7 +34,7 @@ export async function hapticTap(style = 'Light') {
       await Haptics.impact({ style });
       return;
     }
-    if (navigator.vibrate) navigator.vibrate(12);
+    if (isNativeApp() && navigator.vibrate) navigator.vibrate(12);
   } catch {
     // optional
   }
