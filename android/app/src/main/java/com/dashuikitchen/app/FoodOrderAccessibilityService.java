@@ -108,6 +108,8 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
     private View overlayView;
     private TextView overlayStatusText;
     private TextView overlayStopBtn;
+    private View cursorView;
+    private WindowManager.LayoutParams cursorLp;
 
     private static final List<String> PAYMENT_DANGER_WORDS = Arrays.asList(
             "确认支付", "立即支付", "去支付", "免密支付", "微信支付", "支付宝付款",
@@ -811,17 +813,67 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
 
     private void tapNode(NodeItem item) {
         if (item == null) return;
-        AccessibilityNodeInfo cur = item.node;
-        for (int depth = 0; cur != null && depth < 4; depth++) {
-            if (cur.isClickable()) {
-                if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    return;
+        float cx = item.bounds.centerX();
+        float cy = item.bounds.centerY();
+        showVisualCursor(cx, cy);
+        // Brief 220ms pause so user visually sees the glowing cursor lock onto target before clicking
+        mainHandler.postDelayed(() -> {
+            if (!running) return;
+            AccessibilityNodeInfo cur = item.node;
+            for (int depth = 0; cur != null && depth < 4; depth++) {
+                if (cur.isClickable()) {
+                    if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return;
+                    }
+                    break;
                 }
-                break;
+                cur = cur.getParent();
             }
-            cur = cur.getParent();
-        }
-        performGestureTap(item.bounds.centerX(), item.bounds.centerY());
+            performGestureTap(cx, cy);
+        }, 220);
+    }
+
+    private void showVisualCursor(float x, float y) {
+        if (windowManager == null) return;
+        mainHandler.post(() -> {
+            int size = dp(34);
+            if (cursorView == null) {
+                View v = new View(this);
+                GradientDrawable ring = new GradientDrawable();
+                ring.setShape(GradientDrawable.OVAL);
+                ring.setColor(Color.parseColor("#554B7BF5"));
+                ring.setStroke(dp(3), Color.parseColor("#EE4B7BF5"));
+                v.setBackground(ring);
+
+                cursorLp = new WindowManager.LayoutParams(
+                        size, size,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT
+                );
+                cursorLp.gravity = Gravity.TOP | Gravity.START;
+                cursorLp.x = Math.round(x - size / 2f);
+                cursorLp.y = Math.round(y - size / 2f);
+                try {
+                    windowManager.addView(v, cursorLp);
+                    cursorView = v;
+                } catch (Exception ignored) {}
+            } else if (cursorLp != null) {
+                cursorLp.x = Math.round(x - size / 2f);
+                cursorLp.y = Math.round(y - size / 2f);
+                try {
+                    windowManager.updateViewLayout(cursorView, cursorLp);
+                } catch (Exception ignored) {}
+            }
+            if (cursorView != null) {
+                cursorView.setScaleX(0.65f);
+                cursorView.setScaleY(0.65f);
+                cursorView.setAlpha(1f);
+                cursorView.animate().scaleX(1.15f).scaleY(1.15f).setDuration(190).start();
+            }
+        });
     }
 
     private void performGestureTap(float x, float y) {
@@ -925,6 +977,13 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
     }
 
     private void removeOverlay() {
+        if (cursorView != null && windowManager != null) {
+            try {
+                windowManager.removeView(cursorView);
+            } catch (Exception ignored) {}
+            cursorView = null;
+            cursorLp = null;
+        }
         if (overlayView != null && windowManager != null) {
             try {
                 windowManager.removeView(overlayView);

@@ -1,4 +1,5 @@
 import { BIG_THEORY_QUOTES, SAMPLE_IMPORT_TEXTS } from './data.js';
+import { ICONS } from './icons.js';
 import {
   loadState,
   saveState,
@@ -50,7 +51,17 @@ let activeDetailRecipeId = null;
 let activeDetailServings = 2;
 let pickerTarget = null;
 
-// Conversational Agent messages (DSH-Go style)
+// Composer platform & budget cycler (replaces ugly native <select>)
+const PLATFORM_OPTIONS = [
+  { id: 'meituan', label: '美团外卖' },
+  { id: 'eleme', label: '饿了么/闪购' },
+  { id: 'jd', label: '京东秒送' },
+];
+const BUDGET_OPTIONS = [25, 35, 50, 80];
+let selectedPlatformIdx = 0;
+let selectedBudgetIdx = 1;
+
+// Conversational Agent messages
 let chatMessages = [];
 let petTapTimestamps = [];
 let petBubbleAction = 'water';
@@ -73,6 +84,28 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function hydrateIcons(root = document) {
+  $$('[data-icon]', root).forEach((el) => {
+    const fn = ICONS[el.dataset.icon];
+    if (fn) el.innerHTML = fn(el.classList.contains('vital-svg') ? 16 : 18);
+  });
+  const mapById = {
+    'btn-open-drawer': ICONS.menu(20),
+    'btn-close-drawer': ICONS.close(18),
+    'btn-topbar-remind': ICONS.bell(19),
+    'btn-new-chat': ICONS.plus(20),
+    'btn-voice-input': ICONS.mic(17),
+    'btn-send-agent': ICONS.arrowUp(18),
+  };
+  for (const [id, markup] of Object.entries(mapById)) {
+    const node = $(`#${id}`, root);
+    if (node) node.innerHTML = markup;
+  }
+  $$('[data-close-modal]', root).forEach((btn) => {
+    if (!btn.textContent.trim()) btn.innerHTML = ICONS.close(18);
+  });
+}
+
 let toastTimer = null;
 function showToast(msg) {
   const el = $('#toast');
@@ -80,10 +113,10 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
-// --- Capybara Pet Controller (DSH-Go Inspired Interactive Pet) ---
+// --- Capybara Alive Pet ---
 function setPetMood(mood, bubbleText, action = null) {
   const pet = $('#capy-pet');
   const zzz = $('#pet-zzz');
@@ -102,17 +135,13 @@ function setPetMood(mood, bubbleText, action = null) {
       pet.classList.remove('happy');
       hearts?.classList.add('hidden');
       zzz?.classList.remove('hidden');
-    }, 1500);
+    }, 1400);
   } else if (mood === 'busy') {
     pet.classList.add('busy');
   }
 
-  if (bubble && bubbleText) {
-    bubble.textContent = bubbleText;
-  }
-  if (action !== null) {
-    petBubbleAction = action;
-  }
+  if (bubble && bubbleText) bubble.textContent = bubbleText;
+  if (action !== null) petBubbleAction = action;
 }
 
 function getTodayStats() {
@@ -148,10 +177,10 @@ function applyTheme() {
     const h = new Date().getHours();
     theme = h >= 21 || h < 6 ? 'dark' : 'light';
   }
-  const accent = state.settings.accent || 'terracotta';
+  const accent = state.settings.accent || 'mistblue';
   document.documentElement.setAttribute('data-theme', theme);
   document.documentElement.setAttribute('data-accent', accent);
-  $$('[data-accent]').forEach((b) => b.classList.toggle('active', b.dataset.accent === accent));
+  $$('button[data-accent]').forEach((b) => b.classList.toggle('active', b.dataset.accent === accent));
   syncNativeStatusBar(theme);
 }
 
@@ -160,7 +189,7 @@ function setAccent(accent) {
   saveState(state);
   applyTheme();
   hapticTap('Light');
-  showToast('🎨 已切换主题配色');
+  showToast('已切换主题配色');
 }
 
 function toggleTheme() {
@@ -169,7 +198,7 @@ function toggleTheme() {
   saveState(state);
   applyTheme();
   hapticTap('Light');
-  showToast(state.settings.theme === 'dark' ? '🌙 已切到深夜大睡护眼模式' : '☀️ 已切到清爽浅色模式');
+  showToast(state.settings.theme === 'dark' ? '已切至深色夜幕模式' : '已切至清爽浅色模式');
 }
 
 function openDrawer() {
@@ -194,7 +223,8 @@ function switchTab(tab) {
   activeTab = tab;
   closeDrawer();
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tab}`));
-  $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.nav-btn, .dock-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $('#subpage-bottom-bar')?.classList.toggle('hidden', tab === 'today');
   const titleEl = $('#topbar-title');
   if (titleEl) titleEl.textContent = TAB_TITLES[tab] || '大睡食堂';
 
@@ -223,32 +253,15 @@ function renderToday() {
   const veggieGoal = state.settings.veggieGoalG || 400;
   const proteinGoal = state.settings.proteinGoalG || 70;
 
-  // Topbar live compact status (DSH-Go signature subtitle)
-  $('#topbar-status-line').textContent = `🌙 ${state.settings.bedtime}大睡 · 💧${stats.waterMl}/${waterGoal}ml · 🥬${stats.veggieG}g`;
-
-  // Hero & Rhythm Mini Strip
-  $('#hero-phase-badge').textContent = `🌙 ${rhythm.badge}`;
+  $('#topbar-status-line').textContent = `${state.settings.bedtime} 大睡 · 大水 ${stats.waterMl}/${waterGoal}ml · 蔬菜 ${stats.veggieG}g`;
   $('#hero-headline').textContent = rhythm.headline;
 
-  const keyMilestones = [rhythm.milestones[0], rhythm.milestones[1], rhythm.milestones[2], rhythm.milestones[4]];
-  $('#rhythm-mini-dots').innerHTML = keyMilestones
-    .map(
-      (m) => `
-      <div class="rm-dot ${m.highlight ? 'highlight' : ''} ${m.passed ? 'passed' : ''}">
-        <b>${esc(m.time)}</b>
-        <span>${esc(m.label.replace('晚饭放下筷子', '晚饭封筷').replace('正式进入大睡', '正式大睡').replace('咖啡/浓茶停杯', '停咖啡因').replace('最晚开火做饭', '最晚开火'))}</span>
-      </div>`
-    )
-    .join('');
-
-  // Compact 4 vitals
   $('#vital-water').textContent = `${stats.waterMl}ml`;
   $('#vital-veggie').textContent = `${stats.veggieG}g`;
   $('#vital-protein').textContent = `${stats.proteinG}g`;
-  $('#vital-sleep').textContent = `连签 ${Math.max(1, streak)}天`;
-  $('#vital-sleep-sub').textContent = stats.sleepReady ? '已断电大睡' : stats.dinnerDone ? '已封筷待睡' : '点我封筷';
+  $('#vital-sleep').textContent = `${Math.max(1, streak)}天`;
+  $('#vital-sleep-sub').textContent = stats.sleepReady ? '已大睡' : stats.dinnerDone ? '已封筷' : '去封筷';
 
-  // Full Rhythm Sheet sync
   $('#bedtime-input').value = state.settings.bedtime || '23:00';
   $('#milestone-strip').innerHTML = rhythm.milestones
     .map(
@@ -261,27 +274,23 @@ function renderToday() {
     )
     .join('');
 
-  const waterPct = Math.min(100, Math.round((stats.waterMl / waterGoal) * 100));
-  const veggiePct = Math.min(100, Math.round((stats.veggieG / veggieGoal) * 100));
-  const proteinPct = Math.min(100, Math.round((stats.proteinG / proteinGoal) * 100));
   $('#stat-water-text').textContent = `${stats.waterMl} / ${waterGoal} ml`;
-  $('#bar-water').style.width = `${waterPct}%`;
+  $('#bar-water').style.width = `${Math.min(100, Math.round((stats.waterMl / waterGoal) * 100))}%`;
   $('#stat-veggie-text').textContent = `${stats.veggieG} / ${veggieGoal} g`;
-  $('#bar-veggie').style.width = `${veggiePct}%`;
+  $('#bar-veggie').style.width = `${Math.min(100, Math.round((stats.veggieG / veggieGoal) * 100))}%`;
   $('#stat-protein-text').textContent = `${stats.proteinG} / ${proteinGoal} g`;
-  $('#bar-protein').style.width = `${proteinPct}%`;
+  $('#bar-protein').style.width = `${Math.min(100, Math.round((stats.proteinG / proteinGoal) * 100))}%`;
 
-  $('#btn-checkin-dinner').textContent = stats.dinnerDone ? '✅ 今日已封筷' : '🥢 已放下筷子';
-  $('#btn-checkin-sleep').textContent = stats.sleepReady ? '✅ 已进入大睡' : '💤 准备断电大睡';
+  $('#btn-checkin-dinner').textContent = stats.dinnerDone ? '今日已封筷 ✓' : '已放下筷子';
+  $('#btn-checkin-sleep').textContent = stats.sleepReady ? '已进入大睡 ✓' : '准备断电大睡';
 
-  // Default pet bubble hint when no messages yet
   if (!chatMessages.length) {
     if (stats.waterMl < waterGoal) {
-      setPetMood('idle', `💧 今日大水还差 ${waterGoal - stats.waterMl}ml，点我 +250ml`, 'water');
+      setPetMood('idle', `今日大水还差 ${waterGoal - stats.waterMl}ml，点我记 +250ml`, 'water');
     } else if (rhythm.minsToDinnerCutoff <= 60 && rhythm.minsToDinnerCutoff > 0) {
-      setPetMood('idle', '🛵 临近晚饭封筷线！点我帮你一键挑外卖', 'takeout');
+      setPetMood('idle', '临近晚饭封筷线，点我一键挑大睡外卖', 'takeout');
     } else {
-      setPetMood('idle', '🌙 电脑负责 Coding，我陪你吃好睡大觉~', 'quote');
+      setPetMood('idle', '电脑负责 Coding，我陪你吃好睡大觉', 'quote');
     }
   }
 
@@ -290,7 +299,6 @@ function renderToday() {
   updateNavBadges();
 }
 
-// --- Conversational Agent Engine (DSH-Go Style Timeline) ---
 function renderChatStream() {
   const container = $('#chat-stream');
   if (!container) return;
@@ -304,7 +312,7 @@ function renderChatStream() {
           ${
             m.traceSummary
               ? `<details class="agent-trace">
-                   <summary>✓ ${esc(m.traceSummary)} ▸</summary>
+                   <summary>${ICONS.check(14)} <span>${esc(m.traceSummary)}</span></summary>
                    <div class="agent-trace-body">${esc(m.traceDetail || m.traceSummary)}</div>
                  </details>`
               : ''
@@ -317,13 +325,9 @@ function renderChatStream() {
     })
     .join('');
 
-  const scrollBox = $('#chat-scroll');
-  if (scrollBox && chatMessages.length) {
+  if (chatMessages.length) {
     requestAnimationFrame(() => {
-      const lastMsg = container.lastElementChild;
-      if (lastMsg) {
-        lastMsg.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      container.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
 }
@@ -338,18 +342,18 @@ function buildTakeoutCardsHtml(result) {
             <div class="agent-rec-cover">
               <img src="${esc(item.image || '/assets/takeout-beef-noodle.jpg')}" alt="${esc(item.name)}" loading="lazy" />
               <div class="recipe-cover-scrim"></div>
-              <span class="recipe-cover-badge">🌙 大睡 ${'★'.repeat(item.sleepScore)}</span>
-              <span class="recipe-cover-time">⏱️ ${item.etaMinutes}m · ${esc(item.budget)}</span>
+              <span class="recipe-cover-badge">大睡 ${'★'.repeat(item.sleepScore)}</span>
+              <span class="recipe-cover-time">${item.etaMinutes}分钟 · ${esc(item.budget)}</span>
             </div>
             <div class="agent-rec-inner">
               <div class="agent-rec-title">${esc(item.name)}</div>
               <div class="agent-rec-meta">
-                <span>🥬 ${item.veggieGrams}g</span>
-                <span>🥚 ${item.proteinGrams}g</span>
-                <span>🔥 ${item.calories}kcal</span>
+                <span>蔬菜 ${item.veggieGrams}g</span>
+                <span>蛋白 ${item.proteinGrams}g</span>
+                <span>约 ${item.calories} kcal</span>
               </div>
               <p class="muted-sm">${esc(item.reason)}</p>
-              <div class="agent-note-box">📋 ${esc(item.orderNote)}</div>
+              <div class="agent-note-box">${esc(item.orderNote)}</div>
               <button
                 type="button"
                 class="auto-order-cta"
@@ -357,13 +361,13 @@ function buildTakeoutCardsHtml(result) {
                 data-keyword="${esc(item.searchKeyword)}"
                 data-dish="${esc(item.name)}"
                 data-note="${esc(item.orderNote)}"
-              >🤖 一键自动点到付款页（付款前停手）</button>
+              >${ICONS.bolt(15)} 一键自动点到付款页（付款前停手）</button>
               <div class="platform-btns">
                 ${DELIVERY_PLATFORMS.map(
                   (p) =>
                     `<button type="button" class="plat-btn" style="background:${p.color};color:${p.textColor}" data-launch-platform="${p.id}" data-keyword="${esc(item.searchKeyword)}" data-note="${esc(item.orderNote)}">${esc(p.name)}</button>`
                 ).join('')}
-                <button type="button" class="ghost-btn xs" data-log-takeout="${item.veggieGrams},${item.proteinGrams},${esc(item.name)}">✅ 记入今日</button>
+                <button type="button" class="soft-btn sm" data-log-takeout="${item.veggieGrams},${item.proteinGrams},${esc(item.name)}">记入今日</button>
               </div>
             </div>
           </div>`
@@ -371,7 +375,7 @@ function buildTakeoutCardsHtml(result) {
         .join('')}
     </div>
     <div class="agent-avoid-bar">
-      <span>🚫 避雷：</span>
+      <span>今晚避雷：</span>
       ${result.avoidList.map((a) => `<span class="avoid-tag">${esc(a)}</span>`).join('')}
     </div>`;
 }
@@ -386,20 +390,20 @@ function buildRecipeCardsHtml(recipes) {
             <div class="agent-rec-cover">
               <img src="${esc(r.image || '/assets/dish-tomato-tofu.jpg')}" alt="${esc(r.title)}" loading="lazy" />
               <div class="recipe-cover-scrim"></div>
-              <span class="recipe-cover-badge">🌙 大睡 ${'★'.repeat(r.sleepScore || 4)}</span>
-              <span class="recipe-cover-time">⏱️ ${r.cookMinutes}分钟</span>
+              <span class="recipe-cover-badge">大睡 ${'★'.repeat(r.sleepScore || 4)}</span>
+              <span class="recipe-cover-time">${r.cookMinutes}分钟</span>
             </div>
             <div class="agent-rec-inner">
               <div class="agent-rec-title">${esc(r.title)}</div>
               <div class="agent-rec-meta">
-                <span>🥬 ${r.veggieGrams || 0}g</span>
-                <span>🥚 ${r.proteinGrams || 0}g</span>
-                <span>🔥 ${r.calories || 360}kcal</span>
+                <span>蔬菜 ${r.veggieGrams || 0}g</span>
+                <span>蛋白 ${r.proteinGrams || 0}g</span>
+                <span>约 ${r.calories || 360} kcal</span>
               </div>
               <p class="muted-sm">${esc(r.sleepTip || r.subtitle || '')}</p>
               <div class="platform-btns">
-                <button type="button" class="primary-btn small" data-open-recipe="${esc(r.id)}">看做法 / 烹饪</button>
-                <button type="button" class="ghost-btn small" data-assign-today-dinner="${esc(r.id)}">排进今晚</button>
+                <button type="button" class="accent-btn sm" data-open-recipe="${esc(r.id)}">看做法 / 烹饪</button>
+                <button type="button" class="soft-btn sm" data-assign-today-dinner="${esc(r.id)}">排进今晚</button>
               </div>
             </div>
           </div>`
@@ -416,17 +420,15 @@ async function handleAgentMessage(rawInput) {
   chatMessages.push({ role: 'user', text });
   $('#dsh-hero').classList.add('minimized');
   renderChatStream();
-  setPetMood('busy', '🧠 大睡卡皮正在帮你规划方案...');
+  setPetMood('busy', '正在为你核对节律与清淡方案…');
 
   const rhythm = computeCircadianPlan(state.settings.bedtime, state.settings.dinnerGapHours);
   const stats = getTodayStats();
-  const budget = Number($('#agent-budget-input')?.value) || 35;
+  const budget = BUDGET_OPTIONS[selectedBudgetIdx] || 35;
 
-  // Brief tactile thinking delay so collapsible tool bar feels responsive
-  await new Promise((r) => setTimeout(r, 260));
+  await new Promise((r) => setTimeout(r, 220));
 
   try {
-    // 1. Pasted full recipe text (> 60 chars with ingredients/steps or newline)
     if (text.length > 60 && (/食材|步骤|做法|用料|\n/.test(text) || /^https?:\/\//.test(text))) {
       const parsed = await parseRecipeInput({ text, aiSettings: state.settings.ai });
       state.recipes.unshift(parsed.recipe);
@@ -434,17 +436,16 @@ async function handleAgentMessage(rawInput) {
       updateNavBadges();
       chatMessages.push({
         role: 'agent',
-        traceSummary: `已调用菜谱结构化工具 · 大睡体检 ${parsed.recipe.sleepScore}★`,
-        traceDetail: `识别食材 ${parsed.recipe.ingredients.length} 项、步骤 ${parsed.recipe.steps.length} 步，已存入私房菜谱库。`,
-        text: `已帮你把这条食谱整理好了！大睡友好度 ${parsed.recipe.sleepScore}★，点击卡片可按人数换算或一键魔改成「大睡清淡版」。`,
+        traceSummary: `菜谱结构化完成 · 大睡体检 ${parsed.recipe.sleepScore}★`,
+        traceDetail: `已识别食材 ${parsed.recipe.ingredients.length} 项与步骤 ${parsed.recipe.steps.length} 步，存入私房菜谱库。`,
+        text: `已帮你把这条食谱整理好并入库，大睡友好度 ${parsed.recipe.sleepScore}★，点击卡片可一键魔改成大睡清淡版。`,
         html: buildRecipeCardsHtml([parsed.recipe]),
       });
-      setPetMood('happy', `📖 已收进菜谱库：${parsed.recipe.title.slice(0, 10)}！`, 'recipes');
+      setPetMood('happy', `已收录「${parsed.recipe.title.slice(0, 10)}」`, 'recipes');
       renderToday();
       return;
     }
 
-    // 2. Water check-in intent
     if (/喝水|喝了.*水|大水|ml|毫升/.test(text) && !/外卖|菜|吃/.test(text)) {
       const m = text.match(/(\d{2,4})/);
       const add = m ? Math.min(2000, Number(m[1])) : 300;
@@ -455,66 +456,64 @@ async function handleAgentMessage(rawInput) {
       const left = Math.max(0, goal - log.waterMl);
       chatMessages.push({
         role: 'agent',
-        traceSummary: `已记录大水 +${add}ml · 今日累计 ${log.waterMl}/${goal}ml`,
-        traceDetail: '弱者喝奶茶，强者喝大水。充足饮水可维持日间代谢与脑力清晰度。',
+        traceSummary: `记录大水 +${add}ml · 今日 ${log.waterMl}/${goal}ml`,
+        traceDetail: '保持充足饮水能稳定代谢与下午前额叶清醒度。',
         text: left === 0
-          ? `🎉 强者喝大水！+${add}ml 已记入，今天 ${goal}ml 大水目标已圆满达成！`
-          : `💧 已帮你记下 +${add}ml 大水！今天累计 ${log.waterMl}ml，离 ${goal}ml 目标还差 ${left}ml。`,
+          ? `强者喝大水！+${add}ml 已记入，今日 ${goal}ml 大水目标圆满达成。`
+          : `已记下 +${add}ml 大水，今日累计 ${log.waterMl}ml，距离目标还差 ${left}ml。`,
       });
-      setPetMood('happy', `💧 吨吨吨 +${add}ml！继续保持~`, 'water');
+      setPetMood('happy', `吨吨吨 +${add}ml，状态拉满`, 'water');
       renderToday();
       return;
     }
 
-    // 3. Fridge leftovers recipe generation
     if (/冰箱|剩菜|剩下|清库存/.test(text)) {
-      const gen = await generateFridgeRecipe({ fridgeItems: text.replace(/冰箱|剩了|剩下|帮我做道菜|清库存/g, ''), aiSettings: state.settings.ai });
+      const gen = await generateFridgeRecipe({
+        fridgeItems: text.replace(/冰箱|剩了|剩下|帮我做道菜|清库存/g, ''),
+        aiSettings: state.settings.ai,
+      });
       state.recipes.unshift(gen.recipe);
       saveState(state);
       updateNavBadges();
       chatMessages.push({
         role: 'agent',
-        traceSummary: `已调用冰箱清库存引擎 · 生成 15 分钟大睡菜谱`,
-        traceDetail: `零浪费一锅焖方案，蔬菜约 ${gen.recipe.veggieGrams}g，蛋白约 ${gen.recipe.proteinGrams}g。`,
-        text: `用你冰箱里的食材配好了一道 15 分钟零浪费菜谱，并已收进菜谱库：`,
+        traceSummary: '冰箱清库存引擎 · 生成 15 分钟暖胃菜',
+        traceDetail: `零浪费一锅焖，蔬菜约 ${gen.recipe.veggieGrams}g，蛋白约 ${gen.recipe.proteinGrams}g。`,
+        text: '用冰箱现有食材为你凑好了 15 分钟零浪费菜谱，并已同步入库：',
         html: buildRecipeCardsHtml([gen.recipe]),
       });
-      setPetMood('happy', '🧊 剩菜变大餐，省钱又助眠！', 'recipes');
+      setPetMood('happy', '剩菜变暖胃大餐，省钱又助眠', 'recipes');
       renderToday();
       return;
     }
 
-    // 4. Grocery or Week Plan intent
     if (/买菜|清单|超市/.test(text)) {
-      const weekKeys = getWeekDates().map((d) => d.key);
-      const g = buildGroceryList(state, weekKeys);
+      const g = buildGroceryList(state, getWeekDates().map((d) => d.key));
       chatMessages.push({
         role: 'agent',
-        traceSummary: `已汇总 7 天排菜 · 合并 ${g.totalToBuy} 项待买 · 剔除 ${g.pantryItems.length} 项家里常备`,
-        traceDetail: '盐、生抽、食用油、葱姜蒜等已自动折叠。',
-        text: `本周还需买 ${g.totalToBuy - g.checkedCount} 项食材（家里常备调料已自动隐藏），点下面直接去核对或复制发微信：`,
-        html: `<div class="btn-row"><button class="primary-btn small" data-tab="grocery">🛒 打开完整买菜清单</button><button class="ghost-btn small" id="btn-inline-copy-grocery">📋 复制发微信</button></div>`,
+        traceSummary: `汇总 7 天排菜 · ${g.totalToBuy} 项待买 · 折叠 ${g.pantryItems.length} 项常备`,
+        traceDetail: '油盐酱醋葱姜蒜等家里常备品已自动剔除。',
+        text: `本周还有 ${g.totalToBuy - g.checkedCount} 项食材需要采购：`,
+        html: `<div class="btn-row"><button class="accent-btn sm" data-tab="grocery">打开买菜清单</button><button class="soft-btn sm" id="btn-inline-copy-grocery">复制发微信</button></div>`,
       });
-      setPetMood('happy', '🛒 买菜清单已帮你去重合并好啦！', 'grocery');
+      setPetMood('happy', '买菜清单已为你合并去重', 'grocery');
       renderToday();
       return;
     }
 
-    // 5. Sleep rhythm / Poster intent
     if (/大睡|红线|几点睡|作息|提醒/.test(text) && !/外卖|吃|做饭|菜/.test(text)) {
       chatMessages.push({
         role: 'agent',
-        traceSummary: `已计算 ${state.settings.bedtime} 大睡昼夜节律`,
-        traceDetail: `咖啡因截止 ${rhythm.milestones[0].time} · 晚饭封筷 ${rhythm.milestones[2].time} · 断电 ${rhythm.milestones[3].time}`,
+        traceSummary: `计算 ${state.settings.bedtime} 大睡昼夜节律`,
+        traceDetail: `停咖啡 ${rhythm.milestones[0].time} · 晚饭封筷 ${rhythm.milestones[2].time} · 断电 ${rhythm.milestones[3].time}`,
         text: `${rhythm.headline}。${rhythm.advice}`,
-        html: `<div class="btn-row"><button class="primary-btn small" id="btn-inline-rhythm">🌙 展开完整节律面板</button><button class="ghost-btn small" data-tab="studio">🎨 生成大睡日报海报</button></div>`,
+        html: `<div class="btn-row"><button class="accent-btn sm" id="btn-inline-rhythm">展开完整节律</button><button class="soft-btn sm" data-tab="studio">生成大睡海报</button></div>`,
       });
-      setPetMood('happy', `🌙 记得 ${rhythm.milestones[2].time} 前放下筷子哦！`, 'rhythm');
+      setPetMood('happy', `记得 ${rhythm.milestones[2].time} 前放下筷子`, 'rhythm');
       renderToday();
       return;
     }
 
-    // 6. Core Food & Takeout Decision Agent!
     const wantCook = /自己做|下厨|做饭|菜谱|开火/.test(text) && !/外卖|点单|懒|累/.test(text);
     const wantTakeout = /外卖|点单|美团|饿了么|京东|懒|累|加班|救急|晚归/.test(text);
     const mode = wantTakeout ? 'takeout' : wantCook ? 'cook' : 'auto';
@@ -534,26 +533,23 @@ async function handleAgentMessage(rawInput) {
     const showTakeout = result.channel === 'takeout' || result.channel === 'late';
     chatMessages.push({
       role: 'agent',
-      traceSummary: `已核对大睡红线（${rhythm.milestones[2].time}封筷）· 缺口 🥬${result.gaps.veggieGap}g / 🥚${result.gaps.proteinGap}g · 预算 ¥${finalBudget}`,
+      traceSummary: `核对 ${rhythm.milestones[2].time} 封筷红线 · 缺口 菜${result.gaps.veggieGap}g / 蛋白${result.gaps.proteinGap}g · 预算 ¥${finalBudget}`,
       traceDetail: result.diagnosis,
       text: showTakeout
-        ? `${result.diagnosis} 我为你挑了 3 套清淡不反酸的大睡友好外卖，点红色按钮可直接自动帮你搜店加购到付款页（付款前自动停手）：`
-        : `${result.diagnosis} 给你挑了 2 道最契合今晚状态的 15～20 分钟快手实拍菜谱：`,
+        ? `${result.diagnosis} 为你筛选了 3 套清淡不反酸的大睡友好外卖，点击主按钮可自动搜店加购到付款页（付款前自动停手）：`
+        : `${result.diagnosis} 为你挑选了 2 道最契合今晚状态的快手实拍菜谱：`,
       html: showTakeout ? buildTakeoutCardsHtml(result) : buildRecipeCardsHtml(result.topRecipes),
     });
 
     setPetMood(
       'happy',
-      showTakeout ? '🛵 选好啦！点红色按钮我帮你点到付款页~' : '🍳 这两道清爽不油腻，吃完准点睡大觉！',
+      showTakeout ? '选好啦，点按钮我替你点到付款页' : '清爽不油腻，吃完准点睡大觉',
       showTakeout ? 'takeout' : 'recipes'
     );
     renderToday();
   } catch (err) {
-    chatMessages.push({
-      role: 'agent',
-      text: `出了点小状况：${err.message || '请稍后再试'}`,
-    });
-    setPetMood('idle', '哎呀卡了一下，换句话再试试看~', 'quote');
+    chatMessages.push({ role: 'agent', text: `处理时遇到一点问题：${err.message || '请稍后再试'}` });
+    setPetMood('idle', '刚才晃神了，再发一次试试', 'quote');
     renderToday();
   }
 }
@@ -571,10 +567,7 @@ function renderRecipes() {
   });
 
   if (!filtered.length) {
-    $('#recipe-grid').innerHTML = `
-      <div class="card" style="grid-column: 1 / -1; text-align:center; padding: 32px;">
-        <p class="muted-sm">没有找到匹配的菜谱，试试清空筛选或直接导入一道小红书/抖音菜谱吧！</p>
-      </div>`;
+    $('#recipe-grid').innerHTML = `<div class="surface-card" style="grid-column:1/-1;text-align:center;padding:34px;"><p class="muted-sm">没有找到匹配菜谱，试试清空筛选或直接导入一道新菜谱。</p></div>`;
     return;
   }
 
@@ -585,17 +578,17 @@ function renderRecipes() {
         <div class="recipe-cover-wrap">
           <img class="recipe-cover-img" src="${esc(r.image || '/assets/dish-tomato-tofu.jpg')}" alt="${esc(r.title)}" loading="lazy" />
           <div class="recipe-cover-scrim"></div>
-          <span class="recipe-cover-badge">🌙 大睡 ${'★'.repeat(r.sleepScore || 4)}${'☆'.repeat(5 - (r.sleepScore || 4))}</span>
-          <span class="recipe-cover-time">⏱️ ${r.cookMinutes}分钟</span>
+          <span class="recipe-cover-badge">大睡 ${'★'.repeat(r.sleepScore || 4)}${'☆'.repeat(5 - (r.sleepScore || 4))}</span>
+          <span class="recipe-cover-time">${r.cookMinutes}分钟</span>
         </div>
         <div class="recipe-card-body">
           <h3 class="recipe-title">${esc(r.title)}</h3>
           <p class="recipe-sub">${esc(r.subtitle || r.source)}</p>
           <div class="recipe-metrics">
-            <span>👥 ${r.servings}人份</span>
-            <span>🥬 ${r.veggieGrams || 0}g</span>
-            <span>🥚 ${r.proteinGrams || 0}g</span>
-            <span>🔥 ${r.calories || 360}kcal</span>
+            <span>${r.servings}人份</span>
+            <span>蔬菜 ${r.veggieGrams || 0}g</span>
+            <span>蛋白 ${r.proteinGrams || 0}g</span>
+            <span>${r.calories || 360} kcal</span>
           </div>
           <div class="tag-list">
             ${(r.tags || [])
@@ -619,20 +612,20 @@ function renderWeekPlan() {
       const dinner = recipeMap.get(plan.dinner);
 
       const renderSlot = (slotKey, slotName, recipe) => `
-        <div class="plan-slot ${recipe ? 'filled' : ''}">
+        <div class="plan-slot">
           <div class="plan-slot-top">
             <span>${slotName}</span>
             ${recipe ? `<span>${recipe.cookMinutes}m · ${'★'.repeat(recipe.sleepScore)}</span>` : ''}
           </div>
           ${
             recipe
-              ? `<div class="plan-slot-name">${recipe.emoji || '🍲'} ${esc(recipe.title)}</div>
+              ? `<div class="plan-slot-name">${esc(recipe.title)}</div>
                  <div class="slot-mini-actions">
                    <button class="text-btn" data-open-recipe="${esc(recipe.id)}">查看</button>
                    <button class="text-btn muted" data-pick-slot="${day.key}|${slotKey}">换菜</button>
                    <button class="text-btn muted" data-remove-slot="${day.key}|${slotKey}">移除</button>
                  </div>`
-              : `<button class="text-btn" data-pick-slot="${day.key}|${slotKey}">＋ 排一道菜</button>`
+              : `<button class="text-btn" data-pick-slot="${day.key}|${slotKey}">+ 排一道菜</button>`
           }
         </div>`;
 
@@ -642,18 +635,16 @@ function renderWeekPlan() {
             <span class="day-title">${esc(day.label)}</span>
             <span class="day-date">${esc(day.shortDate)} ${esc(day.weekday)}</span>
           </div>
-          ${renderSlot('lunch', '☀️ 午餐', lunch)}
-          ${renderSlot('dinner', '🌙 晚餐', dinner)}
+          ${renderSlot('lunch', '午餐', lunch)}
+          ${renderSlot('dinner', '晚餐', dinner)}
         </div>`;
     })
     .join('');
 }
 
 function renderGrocery() {
-  const weekKeys = getWeekDates().map((d) => d.key);
-  const data = buildGroceryList(state, weekKeys);
-
-  $('#grocery-summary').textContent = `本周共需采购 ${data.totalToBuy} 项（已购 ${data.checkedCount} 项），已自动隐藏 ${data.pantryItems.length} 项家里常备。`;
+  const data = buildGroceryList(state, getWeekDates().map((d) => d.key));
+  $('#grocery-summary').textContent = `本周共 ${data.totalToBuy} 项待买（已购 ${data.checkedCount} 项），已隐藏 ${data.pantryItems.length} 项家里常备。`;
   $('#pantry-hit-count').textContent = String(data.pantryItems.length);
 
   const topUnbought = data.buyItems.filter((i) => !i.checked).slice(0, 3).map((i) => i.name).join(' ');
@@ -665,13 +656,13 @@ function renderGrocery() {
   ).join('');
 
   if (!data.grouped.length) {
-    $('#grocery-groups').innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;"><p class="muted-sm">本周排菜还是空的，去「一周排菜」一键排满即可自动汇总。</p></div>`;
+    $('#grocery-groups').innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:20px;"><p class="muted-sm">本周排菜还是空的，去「排菜」一键排满即可自动合并食材。</p></div>`;
   } else {
     $('#grocery-groups').innerHTML = data.grouped
       .map(
         (g) => `
         <div class="grocery-group">
-          <h3>${g.emoji} ${esc(g.label)} (${g.items.length})</h3>
+          <h3>${esc(g.label)}（${g.items.length}）</h3>
           ${g.items
             .map(
               (item) => `
@@ -682,7 +673,7 @@ function renderGrocery() {
                   <div class="g-from">${esc(item.fromRecipes.slice(0, 2).join('、'))}</div>
                 </div>
                 <span class="g-amt">${esc(formatAmount(item.amount, item.unit))}</span>
-                ${item.custom ? `<button type="button" class="text-btn muted" data-del-custom="${esc(item.id)}">✕</button>` : ''}
+                ${item.custom ? `<button type="button" class="text-btn muted" data-del-custom="${esc(item.id)}">移除</button>` : ''}
               </label>`
             )
             .join('')}
@@ -696,7 +687,7 @@ function renderGrocery() {
     : '<span class="muted-sm">本周排菜暂未命中家里常备项。</span>';
 
   $('#pantry-tags').innerHTML = state.pantry
-    .map((p) => `<span class="pantry-tag">${esc(p)} <button type="button" data-del-pantry="${esc(p)}">✕</button></span>`)
+    .map((p) => `<span class="pantry-tag">${esc(p)} <button type="button" data-del-pantry="${esc(p)}">×</button></span>`)
     .join('');
 
   updateNavBadges();
@@ -716,13 +707,9 @@ function renderStudio() {
   $('#goal-protein').value = state.settings.proteinGoalG || 70;
 
   const sel = $('#poster-recipe-select');
-  sel.innerHTML = state.recipes.map((r) => `<option value="${esc(r.id)}">${r.emoji || '🍲'} ${esc(r.title)}</option>`).join('');
-  if (posterRecipeId && state.recipes.some((r) => r.id === posterRecipeId)) {
-    sel.value = posterRecipeId;
-  } else if (state.recipes[0]) {
-    posterRecipeId = state.recipes[0].id;
-    sel.value = posterRecipeId;
-  }
+  sel.innerHTML = state.recipes.map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('');
+  if (posterRecipeId && state.recipes.some((r) => r.id === posterRecipeId)) sel.value = posterRecipeId;
+  else if (state.recipes[0]) { posterRecipeId = state.recipes[0].id; sel.value = posterRecipeId; }
 
   $('#poster-recipe-picker-wrap').classList.toggle('hidden', posterType !== 'recipe');
   $$('[data-poster-type]').forEach((b) => b.classList.toggle('active', b.dataset.posterType === posterType));
@@ -735,12 +722,11 @@ function drawPoster() {
   if (posterType === 'daily') {
     const rhythm = computeCircadianPlan(state.settings.bedtime, state.settings.dinnerGapHours);
     const stats = getTodayStats();
-    const streak = computeSleepStreak(state);
     renderDailyReportPoster(canvas, {
       state,
       rhythm,
       todayStats: stats,
-      streak,
+      streak: computeSleepStreak(state),
       todayDinner: stats.todayDinner,
     });
   } else {
@@ -769,36 +755,36 @@ function renderRecipeDetailModal() {
       <div class="detail-hero-overlay">
         <div class="detail-hero-top">
           <label class="photo-change-btn">
-            📸 换成品实拍图
+            ${ICONS.camera(14)} 换成品实拍图
             <input type="file" id="input-recipe-cover" accept="image/*" hidden />
           </label>
-          <button class="icon-btn" style="background:rgba(20,24,38,0.65);color:#fff;border-color:rgba(255,255,255,0.28)" data-close-modal="modal-recipe" aria-label="关闭">✕</button>
+          <button class="icon-btn" style="background:rgba(14,18,28,0.62);color:#fff" data-close-modal="modal-recipe" aria-label="关闭">${ICONS.close(18)}</button>
         </div>
         <div class="detail-hero-bottom">
           <h3>${esc(recipe.title)}</h3>
-          <p>${esc(recipe.subtitle || '')} · 来源：${esc(recipe.source || '自建')}</p>
+          <p>${esc(recipe.subtitle || '')} · ${esc(recipe.source || '自建')}</p>
         </div>
       </div>
     </div>
 
     <div class="detail-meta-strip">
-      <span class="detail-pill">🌙 大睡友好 ${'★'.repeat(recipe.sleepScore || 4)}${'☆'.repeat(5 - (recipe.sleepScore || 4))}</span>
-      <span class="detail-pill">⏱️ ${recipe.cookMinutes} 分钟</span>
-      <span class="detail-pill">🥬 蔬菜 ${Math.round((recipe.veggieGrams || 0) * ratio)}g</span>
-      <span class="detail-pill">🥚 蛋白 ${Math.round((recipe.proteinGrams || 0) * ratio)}g</span>
-      <span class="detail-pill">🔥 ${Math.round((recipe.calories || 360) * ratio)} kcal</span>
+      <span class="detail-pill">大睡 ${'★'.repeat(recipe.sleepScore || 4)}${'☆'.repeat(5 - (recipe.sleepScore || 4))}</span>
+      <span class="detail-pill">${recipe.cookMinutes} 分钟</span>
+      <span class="detail-pill">蔬菜 ${Math.round((recipe.veggieGrams || 0) * ratio)}g</span>
+      <span class="detail-pill">蛋白 ${Math.round((recipe.proteinGrams || 0) * ratio)}g</span>
+      <span class="detail-pill">${Math.round((recipe.calories || 360) * ratio)} kcal</span>
     </div>
 
     <div class="detail-sleep-box">
-      <strong>🌙 大睡食堂体检：</strong>${esc(recipe.sleepTip || '清淡易消化，适合晚饭。')}
+      <strong>大睡食堂体检：</strong>${esc(recipe.sleepTip || '清淡易消化，适合作为大睡晚餐。')}
     </div>
 
     <div class="serving-bar">
-      <strong>准备食材（按人数自动换算）</strong>
+      <strong>食材清单（实时按人数换算）</strong>
       <div class="serving-controls">
-        <button class="icon-btn" id="btn-servings-minus">−</button>
+        <button class="icon-btn" style="width:28px;height:28px;" id="btn-servings-minus">−</button>
         <strong>${activeDetailServings} 人份</strong>
-        <button class="icon-btn" id="btn-servings-plus">＋</button>
+        <button class="icon-btn" style="width:28px;height:28px;" id="btn-servings-plus">+</button>
       </div>
     </div>
 
@@ -811,32 +797,31 @@ function renderRecipeDetailModal() {
         .join('')}
     </div>
 
-    <strong>极简做法步骤</strong>
+    <strong style="font-size:0.88rem;">做法步骤</strong>
     <ol class="detail-steps">
       ${(recipe.steps || []).map((s) => `<li>${esc(s)}</li>`).join('')}
     </ol>
 
     <div class="rewrite-box">
-      <strong>✨ AI 一键魔改此菜谱</strong>
+      <strong style="font-size:0.85rem;">AI 一键魔改此菜谱</strong>
       <div class="rewrite-grid">
         ${REWRITE_MODES.map(
-          (m) => `<button type="button" class="rewrite-btn" data-rewrite-mode="${m.id}"><strong>${esc(m.label)}</strong><span>${esc(m.desc)}</span></button>`
+          (m) => `<button type="button" class="rewrite-btn" data-rewrite-mode="${m.id}"><strong>${esc(m.label.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+\s*/, ''))}</strong><span>${esc(m.desc)}</span></button>`
         ).join('')}
       </div>
     </div>
 
     <div class="btn-row" style="justify-content: space-between;">
       <div class="btn-row">
-        <button class="primary-btn small" id="btn-start-cook">🍳 开始做菜</button>
-        <button class="ghost-btn small" id="btn-detail-poster">🎨 一图流海报</button>
-        <button class="ghost-btn small" id="btn-detail-to-dinner">📅 排今晚</button>
+        <button class="accent-btn sm" id="btn-start-cook">开始沉浸做菜</button>
+        <button class="soft-btn sm" id="btn-detail-poster">一图流海报</button>
+        <button class="soft-btn sm" id="btn-detail-to-dinner">排进今晚</button>
       </div>
-      <button class="danger-btn small" id="btn-delete-recipe">删除</button>
+      <button class="danger-btn sm" id="btn-delete-recipe">删除</button>
     </div>
   `;
 }
 
-// Cook Mode
 async function startCookMode(recipe) {
   cookRecipe = recipe;
   cookStepIndex = 0;
@@ -853,10 +838,7 @@ function stopCookMode() {
   cookTimerIntervals.forEach(clearInterval);
   cookTimerIntervals = [];
   if (window.speechSynthesis) window.speechSynthesis.cancel();
-  if (wakeLock) {
-    wakeLock.release().catch(() => {});
-    wakeLock = null;
-  }
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   $('#cook-overlay').classList.add('hidden');
 }
 
@@ -869,14 +851,14 @@ function renderCookStep() {
   $('#cook-step-counter').textContent = `第 ${cookStepIndex + 1} / ${steps.length} 步`;
   $('#cook-step-text').textContent = stepText;
   $('#btn-cook-prev').disabled = cookStepIndex === 0;
-  $('#btn-cook-next').textContent = cookStepIndex >= steps.length - 1 ? '🎉 完成出锅' : '下一步 →';
+  $('#btn-cook-next').textContent = cookStepIndex >= steps.length - 1 ? '完成出锅' : '下一步';
 
   const matches = [...stepText.matchAll(/(\d+)\s*(分钟|分|秒)/g)];
   $('#cook-timers').innerHTML = matches
     .map((m, i) => {
       const val = Number(m[1]);
       const secs = m[2].startsWith('分') ? val * 60 : val;
-      return `<button type="button" class="timer-btn" data-timer-secs="${secs}" data-timer-idx="${i}">⏱️ 启动 ${val}${m[2]}倒计时</button>`;
+      return `<button type="button" class="timer-btn" data-timer-secs="${secs}" data-timer-idx="${i}">启动 ${val}${m[2]}倒计时</button>`;
     })
     .join('');
 }
@@ -889,10 +871,10 @@ function openPickerModal(dayKey, slot) {
       (r) => `
       <div class="picker-row">
         <div>
-          <strong>${r.emoji || '🍲'} ${esc(r.title)}</strong>
-          <div class="muted-sm" style="margin:0;">${r.cookMinutes}分钟 · 大睡 ${'★'.repeat(r.sleepScore)} · 🥬${r.veggieGrams || 0}g</div>
+          <strong style="font-size:0.88rem;">${esc(r.title)}</strong>
+          <div class="muted-sm" style="margin:0;">${r.cookMinutes}分钟 · 大睡 ${'★'.repeat(r.sleepScore)} · 菜${r.veggieGrams || 0}g</div>
         </div>
-        <button class="primary-btn small" data-confirm-pick="${esc(r.id)}">选这道</button>
+        <button class="accent-btn sm" data-confirm-pick="${esc(r.id)}">选择</button>
       </div>`
     )
     .join('');
@@ -915,7 +897,7 @@ function autoFillWeek(style) {
   saveState(state);
   renderWeekPlan();
   updateNavBadges();
-  showToast(style === 'muscle' ? '💪 已按薄肌高蛋白排满 7 天！' : '🌙 已按大睡轻晚餐排满 7 天，买菜清单已自动合并！');
+  showToast(style === 'muscle' ? '已按薄肌高蛋白排满 7 天' : '已按大睡轻晚餐排满 7 天');
 }
 
 function openImportModal(defaultTab = 'text') {
@@ -933,7 +915,7 @@ async function handleSubmitImport() {
   const submitBtn = $('#btn-submit-import');
   errEl.classList.add('hidden');
   submitBtn.disabled = true;
-  submitBtn.textContent = '⏳ 整理中...';
+  submitBtn.textContent = '整理中…';
 
   try {
     let result;
@@ -953,13 +935,13 @@ async function handleSubmitImport() {
     updateNavBadges();
     renderRecipes();
     openRecipeDetail(result.recipe.id);
-    showToast(`✨ 已整理「${result.recipe.title}」（大睡 ${result.recipe.sleepScore}★）`);
+    showToast(`已整理「${result.recipe.title}」`);
   } catch (err) {
     errEl.textContent = err.message || '解析失败';
     errEl.classList.remove('hidden');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = '✨ 立即整理';
+    submitBtn.textContent = '立即整理';
   }
 }
 
@@ -977,30 +959,28 @@ async function refreshTakeoutAgentBar() {
   const status = await getTakeoutAgentStatus();
   const dot = $('#auto-order-dot');
   const txt = $('#auto-order-status-text');
-  const btn = $('#btn-grant-a11y');
+  const act = $('#a11y-action-label');
   const navPill = $('#nav-a11y-dot');
-  if (!dot || !txt || !btn) return;
+  if (!dot || !txt || !act) return;
 
   if (status.webOnly) {
     dot.classList.remove('ready');
-    txt.textContent = '原生无障碍点外卖（装 Android App 解锁自动点到付款页）';
-    btn.classList.add('hidden');
+    txt.textContent = '原生无障碍点外卖（Android App 专享）';
+    act.textContent = '';
     return;
   }
 
   if (status.accessibilityEnabled) {
     dot.classList.add('ready');
     const plats = (status.installedPlatforms || []).length;
-    const llmTag = state.settings.ai?.apiKey ? ' · AI看屏' : ' · 零Key极速';
-    txt.textContent = `自动点外卖 Agent 就绪（${plats}平台${llmTag} · 付款前停手）`;
-    btn.textContent = '设置';
-    btn.classList.remove('hidden');
+    const llmTag = state.settings.ai?.apiKey ? 'AI看屏' : '零Key极速';
+    txt.textContent = `自动点外卖就绪 · ${plats}平台 · ${llmTag} · 付款前停手`;
+    act.textContent = '设置';
     if (navPill) navPill.textContent = '自动点单';
   } else {
     dot.classList.remove('ready');
-    txt.textContent = '未开启无障碍：开启后可一键自动搜店加购并填备注到付款页';
-    btn.textContent = '去开启';
-    btn.classList.remove('hidden');
+    txt.textContent = '开启无障碍后，可一键自动点外卖到付款页';
+    act.textContent = '去开启';
     if (navPill) navPill.textContent = '待授权';
   }
 }
@@ -1009,14 +989,14 @@ function startVoiceDictation() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const micBtn = $('#btn-voice-input');
   if (!SpeechRec) {
-    showToast('当前设备暂不支持网页语音识别，可直接打字或使用系统输入法语音');
+    showToast('当前浏览器不支持网页听写，可用系统键盘语音输入');
     return;
   }
   const rec = new SpeechRec();
   rec.lang = 'zh-CN';
   rec.interimResults = false;
   micBtn.classList.add('listening');
-  setPetMood('busy', '🎙️ 正在听你说，想吃啥尽管讲...');
+  setPetMood('busy', '正在听你说，想吃什么尽管讲…');
   rec.onresult = (ev) => {
     const transcript = ev.results?.[0]?.[0]?.transcript || '';
     if (transcript) {
@@ -1024,7 +1004,7 @@ function startVoiceDictation() {
       handleAgentMessage(transcript);
     }
   };
-  rec.onerror = () => showToast('语音识别未听到内容，请再试一次');
+  rec.onerror = () => showToast('未识别到语音，请再试一次');
   rec.onend = () => micBtn.classList.remove('listening');
   rec.start();
 }
@@ -1053,31 +1033,22 @@ function bindEvents() {
       return;
     }
 
-    // Quick prompt tiles / capsules
     const quickPrompt = e.target.closest('[data-quick-prompt]');
     if (quickPrompt) {
       handleAgentMessage(quickPrompt.dataset.quickPrompt);
       return;
     }
-    const quickAction = e.target.closest('[data-quick-action]');
-    if (quickAction?.dataset.quickAction === 'open-poster') {
-      posterType = 'daily';
-      switchTab('studio');
-      return;
-    }
 
-    // Inline chat shortcuts
     if (e.target.id === 'btn-inline-rhythm') {
       $('#modal-rhythm').classList.remove('hidden');
       return;
     }
     if (e.target.id === 'btn-inline-copy-grocery') {
       const text = formatGroceryForWeChat(buildGroceryList(state, getWeekDates().map((d) => d.key)));
-      navigator.clipboard?.writeText(text).then(() => showToast('📋 已复制买菜清单，快发微信吧！'));
+      navigator.clipboard?.writeText(text).then(() => showToast('已复制买菜清单，快发微信吧'));
       return;
     }
 
-    // Water / Veggie / Protein quick add
     const waterBtn = e.target.closest('[data-add-water]');
     if (waterBtn) {
       hapticTap('Light');
@@ -1086,9 +1057,9 @@ function bindEvents() {
       log.waterMl = (log.waterMl || 0) + add;
       saveState(state);
       const left = Math.max(0, (state.settings.waterGoalMl || 2000) - log.waterMl);
-      setPetMood('happy', left === 0 ? '💧 强者喝大水！今日 2L 已达标！' : `💧 +${add}ml！还差 ${left}ml 达成大水目标`);
+      setPetMood('happy', left === 0 ? '强者喝大水！今日 2L 目标已达标' : `+${add}ml，离今日大水还差 ${left}ml`);
       renderToday();
-      showToast(left === 0 ? '💧 今日大水目标达成！' : `💧 +${add}ml（今日累计 ${log.waterMl}ml）`);
+      showToast(left === 0 ? '今日大水目标达成！' : `+${add}ml（今日累计 ${log.waterMl}ml）`);
       return;
     }
 
@@ -1099,9 +1070,9 @@ function bindEvents() {
       const log = ensureTodayLog(state);
       log.extraVeggieG = (log.extraVeggieG || 0) + add;
       saveState(state);
-      setPetMood('happy', `🥬 +${add}g 大菜！肠道和精力拉满~`);
+      setPetMood('happy', `+${add}g 大菜，精力与肠道拉满`);
       renderToday();
-      showToast(`🥬 +${add}g 蔬菜已记录`);
+      showToast(`+${add}g 蔬菜已记录`);
       return;
     }
 
@@ -1112,23 +1083,22 @@ function bindEvents() {
       const log = ensureTodayLog(state);
       log.extraProteinG = (log.extraProteinG || 0) + add;
       saveState(state);
-      setPetMood('happy', `🥚 +${add}g 优质蛋白，薄肌稳了！`);
+      setPetMood('happy', `+${add}g 优质蛋白，薄肌稳了`);
       renderToday();
-      showToast(`🥚 +${add}g 蛋白质已记录`);
+      showToast(`+${add}g 蛋白质已记录`);
       return;
     }
 
-    // Native Accessibility One-Click Auto-Order!
     const autoOrderBtn = e.target.closest('[data-auto-order]');
     if (autoOrderBtn) {
       hapticTap('Heavy');
-      const platform = $('#auto-order-platform')?.value || 'meituan';
+      const platform = PLATFORM_OPTIONS[selectedPlatformIdx]?.id || 'meituan';
       const keyword = autoOrderBtn.dataset.keyword || '';
       const dishName = autoOrderBtn.dataset.dish || keyword;
       const orderNote = autoOrderBtn.dataset.note || '少油少盐免辣';
-      const budget = Number($('#agent-budget-input')?.value) || 35;
+      const budget = BUDGET_OPTIONS[selectedBudgetIdx] || 35;
 
-      setPetMood('busy', `🛵 正在拉起外卖 App 自动点「${keyword}」...`);
+      setPetMood('busy', `正在拉起${PLATFORM_OPTIONS[selectedPlatformIdx].label}自动点单…`);
       startNativeAutoOrder({
         platform,
         keyword,
@@ -1140,16 +1110,15 @@ function bindEvents() {
         aiApiKey: state.settings.ai?.apiKey || '',
       }).then((res) => {
         if (res?.needPermission) {
-          showToast('🔐 请在「已下载的应用」开启「大睡食堂 · 自动点外卖 Agent」');
+          showToast('请在「已下载的应用」开启「大睡食堂 · 自动点外卖 Agent」');
           openTakeoutAccessibilitySettings();
         } else {
-          showToast(res?.message || '已启动自动点单');
+          showToast(res?.message || '已触发自动点单');
         }
       });
       return;
     }
 
-    // Manual Deep Link Launch
     const launchBtn = e.target.closest('[data-launch-platform]');
     if (launchBtn) {
       hapticTap('Medium');
@@ -1159,7 +1128,7 @@ function bindEvents() {
       navigator.clipboard?.writeText(`${kw}\n${note}`).catch(() => {});
       if (plat) {
         openExternalDeliveryApp(plat, kw);
-        showToast(`🛵 已复制防坑备注，正在打开${plat.name}...`);
+        showToast(`已复制防坑备注，正在打开${plat.name}`);
       }
       return;
     }
@@ -1172,9 +1141,9 @@ function bindEvents() {
       log.extraVeggieG = (log.extraVeggieG || 0) + Number(veg || 0);
       log.extraProteinG = (log.extraProteinG || 0) + Number(pro || 0);
       saveState(state);
-      setPetMood('happy', `✅ 已记下今晚的${name.slice(0, 8)}！`);
+      setPetMood('happy', `已记下今晚的${name.slice(0, 8)}`);
       renderToday();
-      showToast(`✅ 已记入今日外卖（+${veg}g 蔬菜 / +${pro}g 蛋白）`);
+      showToast(`已记入今日外卖（+${veg}g 蔬菜 / +${pro}g 蛋白）`);
       return;
     }
 
@@ -1183,17 +1152,14 @@ function bindEvents() {
       const todayKey = getTodayKey();
       state.mealPlan[todayKey] = { ...(state.mealPlan[todayKey] || {}), dinner: assignDinnerBtn.dataset.assignTodayDinner };
       saveState(state);
-      setPetMood('happy', '🌙 今晚晚餐定啦！买菜清单已同步~');
+      setPetMood('happy', '今晚晚餐定啦，买菜清单已同步');
       renderToday();
-      showToast('🌙 已排进今晚晚餐');
+      showToast('已排进今晚晚餐');
       return;
     }
 
     const openRec = e.target.closest('[data-open-recipe]');
-    if (openRec) {
-      openRecipeDetail(openRec.dataset.openRecipe);
-      return;
-    }
+    if (openRec) { openRecipeDetail(openRec.dataset.openRecipe); return; }
 
     const filterChip = e.target.closest('[data-tag]');
     if (filterChip) {
@@ -1218,7 +1184,7 @@ function bindEvents() {
       $('#modal-picker').classList.add('hidden');
       renderWeekPlan();
       renderToday();
-      showToast('✅ 排菜已更新');
+      showToast('排菜已更新');
       return;
     }
 
@@ -1266,58 +1232,32 @@ function bindEvents() {
       return;
     }
     const fridgeSampleBtn = e.target.closest('[data-fridge-sample]');
-    if (fridgeSampleBtn) {
-      $('#import-fridge-input').value = fridgeSampleBtn.dataset.fridgeSample;
-      return;
-    }
+    if (fridgeSampleBtn) { $('#import-fridge-input').value = fridgeSampleBtn.dataset.fridgeSample; return; }
 
     const posterTypeBtn = e.target.closest('[data-poster-type]');
-    if (posterTypeBtn) {
-      posterType = posterTypeBtn.dataset.posterType;
-      renderStudio();
-      return;
-    }
+    if (posterTypeBtn) { posterType = posterTypeBtn.dataset.posterType; renderStudio(); return; }
 
-    // Recipe Detail buttons
-    if (e.target.id === 'btn-servings-minus') {
-      activeDetailServings = Math.max(1, activeDetailServings - 1);
-      renderRecipeDetailModal();
-      return;
-    }
-    if (e.target.id === 'btn-servings-plus') {
-      activeDetailServings = Math.min(12, activeDetailServings + 1);
-      renderRecipeDetailModal();
-      return;
-    }
-    if (e.target.id === 'btn-start-cook') {
-      const r = state.recipes.find((x) => x.id === activeDetailRecipeId);
-      if (r) startCookMode(r);
-      return;
-    }
-    if (e.target.id === 'btn-detail-poster') {
-      posterType = 'recipe';
-      posterRecipeId = activeDetailRecipeId;
-      $('#modal-recipe').classList.add('hidden');
-      switchTab('studio');
-      return;
-    }
+    if (e.target.id === 'btn-servings-minus') { activeDetailServings = Math.max(1, activeDetailServings - 1); renderRecipeDetailModal(); return; }
+    if (e.target.id === 'btn-servings-plus') { activeDetailServings = Math.min(12, activeDetailServings + 1); renderRecipeDetailModal(); return; }
+    if (e.target.id === 'btn-start-cook') { const r = state.recipes.find((x) => x.id === activeDetailRecipeId); if (r) startCookMode(r); return; }
+    if (e.target.id === 'btn-detail-poster') { posterType = 'recipe'; posterRecipeId = activeDetailRecipeId; $('#modal-recipe').classList.add('hidden'); switchTab('studio'); return; }
     if (e.target.id === 'btn-detail-to-dinner') {
       const todayKey = getTodayKey();
       state.mealPlan[todayKey] = { ...(state.mealPlan[todayKey] || {}), dinner: activeDetailRecipeId };
       saveState(state);
       $('#modal-recipe').classList.add('hidden');
       renderToday();
-      showToast('🌙 已排进今晚晚餐！');
+      showToast('已排进今晚晚餐');
       return;
     }
     if (e.target.id === 'btn-delete-recipe') {
-      if (state.recipes.length <= 1) return showToast('至少保留一道菜谱吧～');
+      if (state.recipes.length <= 1) return showToast('至少保留一道菜谱');
       state.recipes = state.recipes.filter((x) => x.id !== activeDetailRecipeId);
       saveState(state);
       $('#modal-recipe').classList.add('hidden');
       renderRecipes();
       updateNavBadges();
-      showToast('已删除该菜谱');
+      showToast('已删除菜谱');
       return;
     }
 
@@ -1326,7 +1266,7 @@ function bindEvents() {
       const recipe = state.recipes.find((x) => x.id === activeDetailRecipeId);
       if (!recipe) return;
       rewriteBtn.disabled = true;
-      showToast('✨ 正在改写菜谱...');
+      showToast('正在魔改菜谱…');
       rewriteRecipe({ recipe, modeId: rewriteBtn.dataset.rewriteMode, aiSettings: state.settings.ai })
         .then((res) => {
           state.recipes.unshift(res.recipe);
@@ -1336,24 +1276,19 @@ function bindEvents() {
           renderRecipeDetailModal();
           renderRecipes();
           updateNavBadges();
-          showToast(`🎉 已生成「${res.recipe.title}」并入库！`);
+          showToast(`已生成「${res.recipe.title}」`);
         })
         .catch((err) => showToast(`改写失败：${err.message}`))
-        .finally(() => {
-          rewriteBtn.disabled = false;
-        });
+        .finally(() => { rewriteBtn.disabled = false; });
       return;
     }
 
-    // Cook mode timer
     const timerBtn = e.target.closest('[data-timer-secs]');
     if (timerBtn && !timerBtn.classList.contains('running')) {
       let left = Number(timerBtn.dataset.timerSecs);
       timerBtn.classList.add('running');
       const tick = () => {
-        const mm = String(Math.floor(left / 60)).padStart(2, '0');
-        const ss = String(left % 60).padStart(2, '0');
-        timerBtn.textContent = `⏱️ 剩余 ${mm}:${ss}`;
+        timerBtn.textContent = `剩余 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
       };
       tick();
       const iv = setInterval(() => {
@@ -1361,46 +1296,33 @@ function bindEvents() {
         if (left <= 0) {
           clearInterval(iv);
           timerBtn.classList.remove('running');
-          timerBtn.textContent = '🔔 时间到！';
-          showToast('🔔 烹饪计时到啦！');
+          timerBtn.textContent = '时间到！';
+          showToast('烹饪计时结束');
         } else tick();
       }, 1000);
       cookTimerIntervals.push(iv);
     }
   });
 
-  // Change listeners
   document.addEventListener('change', (e) => {
     const key = e.target.dataset?.toggleGrocery;
-    if (key) {
-      state.groceryChecked[key] = e.target.checked;
-      saveState(state);
-      renderGrocery();
-      return;
-    }
+    if (key) { state.groceryChecked[key] = e.target.checked; saveState(state); renderGrocery(); return; }
     if (e.target.id === 'input-recipe-cover' && activeDetailRecipeId) {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         const r = state.recipes.find((x) => x.id === activeDetailRecipeId);
-        if (r) {
-          r.image = String(reader.result);
-          saveState(state);
-          renderRecipeDetailModal();
-          renderRecipes();
-          showToast('📸 已替换为你的成品实拍图！');
-        }
+        if (r) { r.image = String(reader.result); saveState(state); renderRecipeDetailModal(); renderRecipes(); showToast('已更新成品实拍图'); }
       };
       reader.readAsDataURL(file);
     }
   });
 
-  // Drawer & Topbar controls
+  // Topbar & Drawer
   $('#btn-open-drawer').addEventListener('click', openDrawer);
   $('#btn-close-drawer').addEventListener('click', closeDrawer);
   $('#drawer-backdrop').addEventListener('click', closeDrawer);
-
   $('#btn-open-rhythm-sheet').addEventListener('click', () => $('#modal-rhythm').classList.remove('hidden'));
   $('#btn-rhythm-card').addEventListener('click', () => $('#modal-rhythm').classList.remove('hidden'));
 
@@ -1413,39 +1335,49 @@ function bindEvents() {
   $('#btn-new-chat').addEventListener('click', () => {
     chatMessages = [];
     switchTab('today');
-    setPetMood('happy', '✨ 新对话准备好啦！今天想吃点什么？', 'quote');
+    setPetMood('happy', '新对话就绪，今天想怎么吃好睡好？', 'quote');
   });
 
-  // Capybara Interactive Pet (poke + triple-tap tickle!)
+  // Platform & Budget clean cycler pills
+  $('#btn-cycle-platform').addEventListener('click', () => {
+    hapticTap('Light');
+    selectedPlatformIdx = (selectedPlatformIdx + 1) % PLATFORM_OPTIONS.length;
+    $('#platform-pill-label').textContent = PLATFORM_OPTIONS[selectedPlatformIdx].label;
+    showToast(`自动点外卖平台已切至：${PLATFORM_OPTIONS[selectedPlatformIdx].label}`);
+  });
+  $('#btn-cycle-budget').addEventListener('click', () => {
+    hapticTap('Light');
+    selectedBudgetIdx = (selectedBudgetIdx + 1) % BUDGET_OPTIONS.length;
+    $('#budget-pill-label').textContent = `¥${BUDGET_OPTIONS[selectedBudgetIdx]}`;
+  });
+
+  // Capybara Pet interactions
   $('#capy-pet').addEventListener('click', () => {
     hapticTap('Light');
     const now = Date.now();
     petTapTimestamps = [...petTapTimestamps.filter((t) => now - t < 1100), now];
     if (petTapTimestamps.length >= 3) {
       petTapTimestamps = [];
-      setPetMood('happy', '💛 哈哈好痒！别挠啦快去喝口大水早点睡！', 'water');
+      setPetMood('happy', '哈哈好痒！别挠啦快喝口大水早点睡', 'water');
     } else {
       const q = BIG_THEORY_QUOTES[Math.floor(Math.random() * BIG_THEORY_QUOTES.length)];
-      setPetMood('happy', `🐹 ${q}`, 'quote');
+      setPetMood('happy', q, 'quote');
     }
   });
-
   $('#pet-bubble').addEventListener('click', () => {
-    if (petBubbleAction === 'water') {
-      document.querySelector('[data-add-water="250"]')?.click();
-    } else if (petBubbleAction === 'takeout') {
-      handleAgentMessage('太累了帮我点一份大睡友好外卖');
-    } else if (petBubbleAction === 'recipes') {
-      switchTab('recipes');
-    } else if (petBubbleAction === 'grocery') {
-      switchTab('grocery');
-    } else {
-      $('#modal-rhythm').classList.remove('hidden');
-    }
+    if (petBubbleAction === 'water') document.querySelector('[data-add-water="250"]')?.click();
+    else if (petBubbleAction === 'takeout') handleAgentMessage('太累了帮我点一份大睡友好外卖');
+    else if (petBubbleAction === 'recipes') switchTab('recipes');
+    else if (petBubbleAction === 'grocery') switchTab('grocery');
+    else $('#modal-rhythm').classList.remove('hidden');
   });
 
-  // Composer form (Enter to send on desktop, button on mobile)
+  // Composer form & auto-grow textarea
   const promptInput = $('#agent-prompt-input');
+  promptInput.addEventListener('input', () => {
+    promptInput.style.height = 'auto';
+    promptInput.style.height = `${Math.min(104, promptInput.scrollHeight)}px`;
+  });
   promptInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1455,37 +1387,30 @@ function bindEvents() {
   $('#agent-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const val = promptInput.value.trim();
-    if (!val) {
-      handleAgentMessage('帮我推荐今晚吃什么（大睡友好）');
-      return;
-    }
     promptInput.value = '';
-    handleAgentMessage(val);
+    promptInput.style.height = 'auto';
+    handleAgentMessage(val || '帮我推荐今晚吃什么（大睡友好）');
   });
 
   $('#btn-composer-import').addEventListener('click', () => openImportModal('text'));
   $('#btn-voice-input').addEventListener('click', startVoiceDictation);
 
-  // Vital sleep chip quick checkin
   $('#btn-vital-sleep').addEventListener('click', () => {
     hapticTap('Medium');
     const log = ensureTodayLog(state);
     if (!log.dinnerDone) {
       log.dinnerDone = true;
-      log.dinnerDoneAt = new Date().toISOString();
-      setPetMood('happy', '🥢 漂亮！晚饭提前封筷，胃今天准时下班！');
-      showToast('🥢 已记录今晚封筷！');
+      setPetMood('happy', '晚饭已提前封筷，胃今天准时下班');
+      showToast('已记录今晚封筷');
     } else {
       log.sleepReady = !log.sleepReady;
-      log.sleepReadyAt = log.sleepReady ? new Date().toISOString() : null;
-      setPetMood('happy', log.sleepReady ? '💤 晚安！明天的卷留给 AI 吧！' : '🌙 记得 23 点前关灯哦');
-      showToast(log.sleepReady ? '💤 已进入大睡打卡！' : '已取消大睡打卡');
+      setPetMood('happy', log.sleepReady ? '晚安，把明天的卷留给 AI' : '记得 23 点前关灯哦');
+      showToast(log.sleepReady ? '已记录大睡打卡' : '已取消大睡打卡');
     }
     saveState(state);
     renderToday();
   });
 
-  // Theme & Settings buttons
   $('#btn-theme-toggle').addEventListener('click', toggleTheme);
   $('#btn-theme-toggle-settings').addEventListener('click', toggleTheme);
   $('#btn-quick-import').addEventListener('click', () => { closeDrawer(); openImportModal('text'); });
@@ -1495,17 +1420,16 @@ function bindEvents() {
   const openA11y = async () => {
     hapticTap('Medium');
     const ok = await openTakeoutAccessibilitySettings();
-    showToast(ok ? '👉 请在「已下载的应用」开启「大睡食堂 · 自动点外卖 Agent」' : '请在 Android 原生 App 内开启无障碍权限');
+    showToast(ok ? '请在「已下载的应用」开启「大睡食堂 · 自动点外卖 Agent」' : '请在 Android 原生 App 内开启无障碍权限');
   };
   $('#btn-grant-a11y').addEventListener('click', openA11y);
   $('#btn-grant-a11y-settings').addEventListener('click', openA11y);
 
-  // Rhythm sheet buttons
   $('#bedtime-input').addEventListener('change', (e) => {
     state.settings.bedtime = e.target.value || '23:00';
     saveState(state);
     renderToday();
-    showToast(`🌙 已更新大睡时间为 ${state.settings.bedtime}`);
+    showToast(`目标大睡已设为 ${state.settings.bedtime}`);
   });
   $('#btn-enable-reminders').addEventListener('click', async () => {
     const res = await scheduleDailyBigSleepReminders(state.settings.bedtime, state.settings.dinnerGapHours);
@@ -1517,7 +1441,7 @@ function bindEvents() {
     log.dinnerDone = !log.dinnerDone;
     saveState(state);
     renderToday();
-    showToast(log.dinnerDone ? '🥢 今晚已封筷！' : '已取消封筷');
+    showToast(log.dinnerDone ? '今晚已封筷' : '已取消封筷');
   });
   $('#btn-checkin-sleep').addEventListener('click', () => {
     hapticTap('Medium');
@@ -1525,10 +1449,9 @@ function bindEvents() {
     log.sleepReady = !log.sleepReady;
     saveState(state);
     renderToday();
-    showToast(log.sleepReady ? '💤 晚安！已记录大睡打卡' : '已取消大睡打卡');
+    showToast(log.sleepReady ? '晚安，已记录大睡打卡' : '已取消大睡打卡');
   });
 
-  // Recipes / Plan / Grocery / Studio
   $('#recipe-search').addEventListener('input', (e) => { searchQuery = e.target.value; renderRecipes(); });
   $('#btn-auto-week-sleep').addEventListener('click', () => autoFillWeek('sleep'));
   $('#btn-auto-week-muscle').addEventListener('click', () => autoFillWeek('muscle'));
@@ -1549,7 +1472,7 @@ function bindEvents() {
 
   $('#btn-copy-grocery').addEventListener('click', () => {
     const text = formatGroceryForWeChat(buildGroceryList(state, getWeekDates().map((d) => d.key)));
-    navigator.clipboard?.writeText(text).then(() => showToast('📋 已复制买菜清单，快去微信粘贴！'));
+    navigator.clipboard?.writeText(text).then(() => showToast('已复制买菜清单，快去微信粘贴'));
   });
   $('#btn-clear-checked').addEventListener('click', () => { state.groceryChecked = {}; saveState(state); renderGrocery(); showToast('已重置勾选'); });
   $('#btn-pantry-add').addEventListener('click', () => {
@@ -1580,7 +1503,7 @@ function bindEvents() {
     hapticTap('Medium');
     const filename = posterType === 'daily' ? `大睡理论践行日报-${getTodayKey()}.png` : `大睡食堂菜谱卡-${posterRecipeId}.png`;
     const mode = await sharePosterCanvas($('#poster-canvas'), filename);
-    showToast(mode === 'download' ? '🎨 高清海报已保存！' : '🎨 已打开系统分享面板！');
+    showToast(mode === 'download' ? '高清海报已保存' : '已唤起系统分享面板');
   });
 
   $('#ai-settings-form').addEventListener('submit', (e) => {
@@ -1593,7 +1516,7 @@ function bindEvents() {
     };
     saveState(state);
     refreshTakeoutAgentBar();
-    showToast('✅ 模型配置已保存（仅存本机）');
+    showToast('模型配置已保存（仅存本机）');
   });
   $('#btn-fill-deepseek').addEventListener('click', () => { $('#ai-base-url').value = 'https://api.deepseek.com/v1'; $('#ai-model').value = 'deepseek-chat'; showToast('已填入 DeepSeek 模板'); });
   $('#btn-fill-ollama').addEventListener('click', () => { $('#ai-base-url').value = 'http://127.0.0.1:11434/v1'; $('#ai-model').value = 'qwen2.5:7b'; $('#ai-api-key').value = 'ollama'; showToast('已填入本地 Ollama 模板'); });
@@ -1608,18 +1531,18 @@ function bindEvents() {
     state.settings.proteinGoalG = Math.max(30, Number($('#goal-protein').value) || 70);
     saveState(state);
     drawPoster();
-    showToast('✅ 个人延年益寿目标已保存');
+    showToast('个人作息与目标已保存');
   });
 
   $('#btn-export-md').addEventListener('click', () => {
     downloadTextFile(`大睡食堂菜谱库-${getTodayKey()}.md`, exportRecipesAsMarkdown(state.recipes), 'text/markdown;charset=utf-8');
-    showToast('📝 已导出 Markdown 菜谱库');
+    showToast('已导出 Markdown 菜谱库');
   });
   $('#btn-export-json').addEventListener('click', () => {
     const clean = structuredClone(state);
     if (clean.settings?.ai) clean.settings.ai.apiKey = '';
     downloadTextFile(`dashui-kitchen-backup-${getTodayKey()}.json`, JSON.stringify(clean, null, 2), 'application/json');
-    showToast('💾 已导出 JSON 备份');
+    showToast('已导出 JSON 备份');
   });
   $('#input-import-json').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
@@ -1633,14 +1556,14 @@ function bindEvents() {
         saveState(state);
         renderToday();
         renderStudio();
-        showToast('📂 备份已导入！');
+        showToast('备份导入成功');
       } catch (err) { showToast(`导入失败：${err.message}`); }
     };
     reader.readAsText(file);
   });
   $('#btn-copy-agent-curl').addEventListener('click', () => {
     const cmd = `curl -X POST ${location.origin}/api/agent/decide -H "Content-Type: application/json" -d '{"bedtime":"23:00","mode":"takeout","budget":35,"note":"加班太累想喝热汤补蛋白"}'`;
-    navigator.clipboard?.writeText(cmd).then(() => showToast('🤖 已复制 Agent API 命令'));
+    navigator.clipboard?.writeText(cmd).then(() => showToast('已复制 Agent API 命令'));
   });
   $('#btn-reset-demo').addEventListener('click', () => {
     state = resetToDefaultState();
@@ -1648,19 +1571,18 @@ function bindEvents() {
     applyTheme();
     renderToday();
     renderStudio();
-    showToast('已重置初始示例数据');
+    showToast('已重置示例数据');
   });
 
-  // Cook mode
   $('#btn-exit-cook').addEventListener('click', stopCookMode);
   $('#btn-cook-prev').addEventListener('click', () => { if (cookStepIndex > 0) { cookStepIndex--; renderCookStep(); } });
   $('#btn-cook-next').addEventListener('click', () => {
     if (!cookRecipe) return;
     if (cookStepIndex < cookRecipe.steps.length - 1) { cookStepIndex++; renderCookStep(); }
-    else { stopCookMode(); showToast('🎉 美味出锅！早点吃完早点睡大觉！'); }
+    else { stopCookMode(); showToast('美味出锅，早点吃完睡大觉'); }
   });
   $('#btn-cook-speak').addEventListener('click', () => {
-    if (!cookRecipe || !('speechSynthesis' in window)) return showToast('当前浏览器不支持语音朗读');
+    if (!cookRecipe || !('speechSynthesis' in window)) return showToast('当前环境不支持语音朗读');
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(cookRecipe.steps[cookStepIndex] || '');
     u.lang = 'zh-CN';
@@ -1669,6 +1591,7 @@ function bindEvents() {
 }
 
 // Init
+hydrateIcons();
 applyTheme();
 bindEvents();
 renderToday();
