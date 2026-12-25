@@ -1,0 +1,39 @@
+{
+  "name": "dashui-kitchen",
+  "version": "1.0.0",
+  "description": "大睡食堂 (DaShui Kitchen) — AI 负责卷，你负责吃好睡大觉。开源中文优先 AI 食谱、大睡节律与买菜清单管家。",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "cap:sync": "npx cap sync android",
+    "cap:android": "npx cap open android"
+  },
+  "keywords": [
+    "ai-recipe",
+    "meal-planner",
+    "grocery-list",
+    "self-hosted",
+    "pwa",
+    "big-sleep-theory",
+    "大睡理论",
+    "大水理论",
+    "开源食谱"
+  ],
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app-launcher": "^9.0.3",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/share": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.3"
+  }
+}

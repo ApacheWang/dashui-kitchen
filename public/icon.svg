@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2538"/>
+      <stop offset="100%" stop-color="#2F3852"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="40" y1="18" x2="90" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E8744F"/>
+      <stop offset="100%" stop-color="#C84E2B"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <!-- Crescent Moon -->
+  <circle cx="97" cy="29" r="11" fill="#F4C97A"/>
+  <circle cx="102" cy="26" r="9.5" fill="#232B42"/>
+  <!-- Soft Stars -->
+  <circle cx="28" cy="30" r="2.2" fill="#F4C97A" opacity="0.8"/>
+  <circle cx="38" cy="22" r="1.4" fill="#FAF6F0" opacity="0.6"/>
+  <!-- Cute Capybara Ears -->
+  <ellipse cx="42" cy="48" rx="7" ry="6" fill="#B68356"/>
+  <ellipse cx="86" cy="48" rx="7" ry="6" fill="#B68356"/>
+  <!-- Capybara Head -->
+  <rect x="33" y="42" width="62" height="50" rx="25" fill="#C99667"/>
+  <!-- Snout -->
+  <ellipse cx="64" cy="70" rx="18" ry="12" fill="#DEC09E"/>
+  <!-- Peaceful Closed Eyes (Big Sleep vibe!) -->
+  <path d="M46 60 Q51 64 56 60" stroke="#3B2B22" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M72 60 Q77 64 82 60" stroke="#3B2B22" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <!-- Nose & Gentle Smile -->
+  <ellipse cx="64" cy="66" rx="4.5" ry="3" fill="#4A352A"/>
+  <path d="M60 73 Q64 76 68 73" stroke="#4A352A" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+  <!-- Rosy Cheeks -->
+  <circle cx="44" cy="68" r="4.5" fill="#E8744F" opacity="0.35"/>
+  <circle cx="84" cy="68" r="4.5" fill="#E8744F" opacity="0.35"/>
+  <!-- Cozy Nightcap -->
+  <path d="M39 45 C42 24 72 20 86 38 C76 42 52 44 39 45Z" fill="url(#cap)"/>
+  <rect x="36" y="41" width="52" height="8" rx="4" fill="#FAF6F0"/>
+  <circle cx="88" cy="36" r="5" fill="#FAF6F0"/>
+  <!-- Warm Soup Bowl -->
+  <path d="M38 88 H90 C90 103 79 111 64 111 C49 111 38 103 38 88Z" fill="#D95D39"/>
+  <rect x="35" y="84" width="58" height="6" rx="3" fill="#FAF6F0"/>
+  <!-- Steam -->
+  <path d="M55 81 Q57 77 55 74" stroke="#FAF6F0" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+  <path d="M73 81 Q75 77 73 74" stroke="#90C7A5" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+</svg>

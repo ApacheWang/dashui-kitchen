@@ -1,0 +1,15 @@
+services:
+  dashui-kitchen:
+    build: .
+    container_name: dashui-kitchen
+    restart: unless-stopped
+    ports:
+      - "3780:3780"
+    environment:
+      - PORT=3780
+      - HOST=0.0.0.0
+      # Optional: provide a server-side default OpenAI-compatible API so family members
+      # don't need to configure API keys individually. Leave blank for pure BYOK/offline mode.
+      # - DEFAULT_AI_BASE_URL=https://api.deepseek.com/v1
+      # - DEFAULT_AI_MODEL=deepseek-chat
+      # - DEFAULT_AI_API_KEY=sk-xxxx

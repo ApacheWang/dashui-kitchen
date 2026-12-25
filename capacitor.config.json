@@ -1,0 +1,22 @@
+{
+  "appId": "com.dashuikitchen.app",
+  "appName": "大睡食堂",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "LocalNotifications": {
+      "iconColor": "#D95D39"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#12151F"
+    }
+  }
+}

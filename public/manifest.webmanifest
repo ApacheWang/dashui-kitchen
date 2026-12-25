@@ -1,0 +1,17 @@
+{
+  "name": "大睡食堂 · DaShui Kitchen",
+  "short_name": "大睡食堂",
+  "description": "AI 负责卷，你负责吃好睡大觉 — 开源 AI 食谱、大睡晚饭节律与智能买菜清单",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF6F0",
+  "theme_color": "#D95D39",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

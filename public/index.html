@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#D95D39" />
+  <meta name="description" content="大睡食堂 (DaShui Kitchen) — 开源手机端饮食与大睡 Agent 入口：AI 负责卷，你负责吃好睡大觉。做饭、买菜、外卖避坑一体化。" />
+  <title>大睡食堂 · DaShui Kitchen — 开源手机端吃睡 Agent 入口</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand">
+        <img src="/icon.svg" alt="大睡食堂 Logo" class="brand-logo" />
+        <div>
+          <div class="brand-title">大睡食堂</div>
+          <div class="brand-sub">DaShui Agent · 开源</div>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <button class="nav-btn active" data-tab="today">
+          <span class="nav-ico">🌙</span>
+          <span>今日 Agent 入口</span>
+        </button>
+        <button class="nav-btn" data-tab="recipes">
+          <span class="nav-ico">📖</span>
+          <span>私房菜谱库</span>
+          <span class="nav-pill" id="nav-recipe-count">8</span>
+        </button>
+        <button class="nav-btn" data-tab="plan">
+          <span class="nav-ico">📅</span>
+          <span>一周排菜</span>
+        </button>
+        <button class="nav-btn" data-tab="grocery">
+          <span class="nav-ico">🛒</span>
+          <span>买菜清单</span>
+          <span class="nav-pill" id="nav-grocery-count">0</span>
+        </button>
+        <button class="nav-btn" data-tab="studio">
+          <span class="nav-ico">🎨</span>
+          <span>晒图与设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-manifesto">
+          <div class="manifesto-tag">🧬 手机端延年益寿 Agent</div>
+          <p>电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿：管好饮食、喝水与睡眠。极轻开源，数据存本机。</p>
+        </div>
+        <div class="sidebar-actions">
+          <button class="ghost-btn" id="btn-theme-toggle" title="切换奶油/深夜大睡主题">🌓 切换主题</button>
+          <button class="primary-btn small" id="btn-quick-import">＋ 导入菜谱</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <!-- Mobile Top Bar -->
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <img src="/icon.svg" alt="" class="brand-logo sm" />
+          <div>
+            <div class="brand-title sm">大睡食堂</div>
+            <div class="brand-sub sm">开源手机端吃睡 Agent</div>
+          </div>
+        </div>
+        <div class="mobile-header-actions">
+          <button class="icon-btn" id="btn-theme-toggle-mobile" aria-label="切换主题">🌓</button>
+          <button class="primary-btn xs" id="btn-quick-import-mobile">＋ 导菜谱</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- TAB 1: TODAY + MOBILE AGENT HUB -->
+        <section class="tab-panel active" id="panel-today">
+          <!-- Circadian Big-Sleep Hero -->
+          <div class="hero-card" id="sleep-hero">
+            <div class="hero-top">
+              <span class="phase-pill" id="hero-phase-badge">🌙 大睡节律监测中</span>
+              <div class="bedtime-control">
+                <label for="bedtime-input">目标大睡</label>
+                <input type="time" id="bedtime-input" value="23:00" />
+              </div>
+            </div>
+            <h1 class="hero-headline" id="hero-headline">今晚 23:00 大睡 · 最晚 20:00 放下筷子</h1>
+            <p class="hero-advice" id="hero-advice">AI 负责卷，你负责吃好睡大觉。晚饭和枕头隔开 3 小时，胃不加班，明天更清醒。</p>
+
+            <div class="milestone-strip" id="milestone-strip"></div>
+
+            <div class="hero-footer">
+              <div class="streak-info">
+                <span class="streak-badge" id="sleep-streak-badge">🔥 连续践行 1 天</span>
+                <span class="quote-inline" id="daily-quote">把更好的身体，留给更强的模型。</span>
+              </div>
+              <div class="hero-cta-group">
+                <button class="pill-action" id="btn-enable-reminders">🔔 开启每日提醒</button>
+                <button class="pill-action" id="btn-checkin-dinner">🥢 已放下筷子</button>
+                <button class="pill-action strong" id="btn-checkin-sleep">💤 准备断电大睡</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- MOBILE AGENT COMMAND DECK -->
+          <div class="agent-card">
+            <div class="agent-header">
+              <div>
+                <div class="section-eyebrow">MOBILE FOOD & SLEEP AGENT · 中立手机端入口</div>
+                <h2 class="section-title">今晚吃什么？一句话交给 Agent 拍板</h2>
+              </div>
+              <span class="agent-status-pill" id="agent-engine-badge">本地极速引擎 + 跨外卖直达</span>
+            </div>
+
+            <div class="agent-mode-pills" id="agent-mode-pills">
+              <button class="mode-chip active" data-agent-mode="auto">✨ Agent 智能拍板</button>
+              <button class="mode-chip" data-agent-mode="takeout">🛵 太累点外卖（避坑）</button>
+              <button class="mode-chip" data-agent-mode="cook">🍳 15分钟自己快手做</button>
+              <button class="mode-chip" data-agent-mode="late">🌙 20点后晚归救急</button>
+            </div>
+
+            <form class="agent-input-row" id="agent-form">
+              <input
+                type="text"
+                id="agent-prompt-input"
+                placeholder="例如：加班到8点半很累，预算35，想喝热汤补蛋白，不想踩重油坑..."
+                autocomplete="off"
+              />
+              <div class="budget-box" title="本顿预算">
+                <span>¥</span>
+                <input type="number" id="agent-budget-input" value="35" min="10" max="300" step="5" />
+              </div>
+              <button type="submit" class="primary-btn">让 Agent 决定</button>
+            </form>
+
+            <div class="agent-result" id="agent-result"></div>
+          </div>
+
+          <!-- FOUR BIG THEORIES TRACKER -->
+          <div class="grid-4" id="big-theory-grid">
+            <div class="theory-card water">
+              <div class="theory-head">
+                <span class="theory-icon">💧</span>
+                <div>
+                  <div class="theory-name">大水理论</div>
+                  <div class="theory-sub">强者喝大水</div>
+                </div>
+              </div>
+              <div class="theory-num" id="stat-water-text">750 / 2000 ml</div>
+              <div class="progress-bar"><div class="progress-fill" id="bar-water" style="width:37%"></div></div>
+              <div class="theory-btns">
+                <button class="mini-btn" data-add-water="250">+250ml</button>
+                <button class="mini-btn" data-add-water="500">+500ml 炫一口</button>
+              </div>
+            </div>
+
+            <div class="theory-card veggie">
+              <div class="theory-head">
+                <span class="theory-icon">🥬</span>
+                <div>
+                  <div class="theory-name">大菜理论</div>
+                  <div class="theory-sub">每日蔬菜 400g</div>
+                </div>
+              </div>
+              <div class="theory-num" id="stat-veggie-text">0 / 400 g</div>
+              <div class="progress-bar"><div class="progress-fill" id="bar-veggie" style="width:0%"></div></div>
+              <div class="theory-btns">
+                <button class="mini-btn" data-add-veggie="150">+一份青菜</button>
+                <button class="mini-btn" id="btn-go-plan-today">排今日菜</button>
+              </div>
+            </div>
+
+            <div class="theory-card protein">
+              <div class="theory-head">
+                <span class="theory-icon">🥚</span>
+                <div>
+                  <div class="theory-name">薄肌蛋白</div>
+                  <div class="theory-sub">穿衣显瘦有线条</div>
+                </div>
+              </div>
+              <div class="theory-num" id="stat-protein-text">0 / 70 g</div>
+              <div class="progress-bar"><div class="progress-fill" id="bar-protein" style="width:0%"></div></div>
+              <div class="theory-btns">
+                <button class="mini-btn" data-add-protein="14">+2个鸡蛋</button>
+                <button class="mini-btn" data-add-protein="25">+鸡胸/鱼肉</button>
+              </div>
+            </div>
+
+            <div class="theory-card sleep">
+              <div class="theory-head">
+                <span class="theory-icon">📊</span>
+                <div>
+                  <div class="theory-name">今日战报</div>
+                  <div class="theory-sub">一键发小红书/群</div>
+                </div>
+              </div>
+              <div class="theory-num" id="stat-score-text">准备就绪</div>
+              <p class="theory-hint">生成 3:4 高清《大睡理论践行日报》，分享给睡眠搭子。</p>
+              <button class="primary-btn small full" id="btn-open-daily-poster">🎨 生成今日大睡海报</button>
+            </div>
+          </div>
+
+          <!-- TODAY'S SCHEDULED MEALS -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="section-title">今日食堂排菜</h2>
+                <p class="muted-sm">排入今日菜单后，大菜与蛋白质进度会自动计入上方看板</p>
+              </div>
+              <button class="ghost-btn small" id="btn-auto-pick-today">🎲 AI 替我选今晚吃啥</button>
+            </div>
+            <div class="today-meals-grid" id="today-meals-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: RECIPES -->
+        <section class="tab-panel" id="panel-recipes">
+          <div class="toolbar">
+            <div class="search-wrap">
+              <span class="search-ico">🔍</span>
+              <input type="search" id="recipe-search" placeholder="搜索菜名、食材（如：番茄、三文鱼、豆腐）..." />
+            </div>
+            <button class="primary-btn" id="btn-open-import-main">✨ 导入 / 冰箱生成菜谱</button>
+          </div>
+
+          <div class="filter-row" id="recipe-tag-filters">
+            <button class="filter-chip active" data-tag="all">全部菜谱</button>
+            <button class="filter-chip" data-tag="大睡友好">🌙 大睡友好</button>
+            <button class="filter-chip" data-tag="薄肌高蛋白">💪 薄肌高蛋白</button>
+            <button class="filter-chip" data-tag="大菜达标">🥬 大菜达标</button>
+            <button class="filter-chip" data-tag="15分钟快手">⚡ 15分钟快手</button>
+            <button class="filter-chip" data-tag="省钱防浪费">💰 省钱防浪费</button>
+            <button class="filter-chip" data-tag="空气炸锅">🌀 空气炸锅</button>
+          </div>
+
+          <div class="recipe-grid" id="recipe-grid"></div>
+        </section>
+
+        <!-- TAB 3: WEEKLY MEAL PLAN -->
+        <section class="tab-panel" id="panel-plan">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <div class="section-eyebrow">WEEKLY MEAL PLAN · 告别每天纠结</div>
+                <h2 class="section-title">未来 7 天排菜计划</h2>
+                <p class="muted-sm">一键排满本周，食材自动复用不浪费，右侧立刻汇总成买菜清单</p>
+              </div>
+              <div class="btn-row">
+                <button class="primary-btn small" id="btn-auto-week-sleep">🌙 一键排大睡轻晚周</button>
+                <button class="ghost-btn small" id="btn-auto-week-muscle">💪 一键排薄肌蛋白周</button>
+                <button class="ghost-btn small" id="btn-clear-week">清空本周</button>
+              </div>
+            </div>
+            <div class="week-grid" id="week-plan-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: GROCERY LIST -->
+        <section class="tab-panel" id="panel-grocery">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <div class="section-eyebrow">SMART GROCERY · 家里常备自动剔除</div>
+                <h2 class="section-title">本周智能买菜清单</h2>
+                <p class="muted-sm" id="grocery-summary">自动合并 7 天排菜中的相同食材，油盐葱姜蒜等家里常备已自动折叠</p>
+              </div>
+              <div class="btn-row">
+                <button class="primary-btn small" id="btn-copy-grocery">📋 复制发微信群/对象</button>
+                <button class="ghost-btn small" id="btn-clear-checked">清除已勾选</button>
+              </div>
+            </div>
+
+            <!-- Add manual item -->
+            <form class="inline-add-form" id="custom-grocery-form">
+              <input type="text" id="custom-grocery-name" placeholder="顺手加一项要买的（如：2L大水、无糖酸奶、纸巾）" required />
+              <input type="text" id="custom-grocery-qty" placeholder="数量（如 2瓶）" class="qty-input" />
+              <button type="submit" class="ghost-btn small">＋ 加入清单</button>
+            </form>
+
+            <!-- Instant Grocery Delivery Platforms -->
+            <div class="quick-delivery-bar">
+              <span class="muted-sm">懒得出门？一键直达生鲜闪送采购缺口菜：</span>
+              <div class="btn-row" id="grocery-platform-links"></div>
+            </div>
+
+            <div class="grocery-groups" id="grocery-groups"></div>
+
+            <!-- Pantry Fold -->
+            <details class="pantry-fold" id="pantry-fold">
+              <summary>
+                <span>🧂 已自动隐藏「家里常备调料」(<strong id="pantry-hit-count">0</strong> 项) — 点击展开核对或管理常备库</span>
+              </summary>
+              <div class="pantry-body">
+                <div class="pantry-hit-list" id="pantry-hit-list"></div>
+                <div class="pantry-editor">
+                  <label>管理你家常备品（逗号分隔，这些东西默认不会出现在待买清单中）：</label>
+                  <div class="pantry-input-row">
+                    <input type="text" id="pantry-add-input" placeholder="新增常备，如：香菜、芝麻酱" />
+                    <button type="button" class="ghost-btn small" id="btn-pantry-add">添加</button>
+                  </div>
+                  <div class="pantry-tags" id="pantry-tags"></div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- TAB 5: POSTER STUDIO & OPEN SOURCE SETTINGS -->
+        <section class="tab-panel" id="panel-studio">
+          <div class="studio-layout">
+            <!-- Left: Viral Poster Generator -->
+            <div class="card">
+              <div class="card-header wrap">
+                <div>
+                  <div class="section-eyebrow">VIRAL SHARE CARD · 3:4 小红书高清海报</div>
+                  <h2 class="section-title">一键生成可晒图</h2>
+                </div>
+                <div class="btn-row">
+                  <button class="mode-chip active" data-poster-type="daily">🌙 大睡践行日报</button>
+                  <button class="mode-chip" data-poster-type="recipe">📖 一图流菜谱卡</button>
+                </div>
+              </div>
+
+              <div class="poster-recipe-picker hidden" id="poster-recipe-picker-wrap">
+                <label for="poster-recipe-select">选择要生成一图流的菜谱：</label>
+                <select id="poster-recipe-select"></select>
+              </div>
+
+              <div class="poster-stage">
+                <canvas id="poster-canvas" width="1080" height="1440"></canvas>
+              </div>
+
+              <div class="poster-actions">
+                <button class="primary-btn full" id="btn-download-poster">⬇️ 保存高清 PNG 海报（1080×1440）</button>
+              </div>
+            </div>
+
+            <!-- Right: Settings, BYOK AI, Open Source Data Sovereignty -->
+            <div class="settings-col">
+              <div class="card">
+                <div class="section-eyebrow">BYOK · 自带大模型接口（可选）</div>
+                <h2 class="section-title">连接你的 AI 模型（零抽成）</h2>
+                <p class="muted-sm">不填也能用内置离线智能引擎。填入任意 OpenAI 兼容接口（DeepSeek / 通义千问 / 硅基流动 / Gemini / 本地 Ollama）即可解锁<strong>多模态截图识菜谱 + 自由魔改</strong>。Key 仅存本地浏览器。</p>
+
+                <form id="ai-settings-form" class="form-stack">
+                  <label>
+                    <span>API Base URL</span>
+                    <input type="url" id="ai-base-url" placeholder="https://api.deepseek.com/v1" />
+                  </label>
+                  <label>
+                    <span>模型名称 (Model)</span>
+                    <input type="text" id="ai-model" placeholder="deepseek-chat / qwen-vl-max / gpt-4o-mini" />
+                  </label>
+                  <label>
+                    <span>API Key（仅存你的设备本地）</span>
+                    <input type="password" id="ai-api-key" placeholder="sk-..." />
+                  </label>
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="ai-use-proxy" checked />
+                    <span>通过本机服务代理转发（自动解决浏览器 CORS 跨域问题）</span>
+                  </label>
+                  <div class="btn-row">
+                    <button type="submit" class="primary-btn small">保存模型配置</button>
+                    <button type="button" class="ghost-btn small" id="btn-fill-deepseek">填 DeepSeek 模板</button>
+                    <button type="button" class="ghost-btn small" id="btn-fill-ollama">填本地 Ollama</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="section-eyebrow">PERSONAL GOALS · 个人习惯</div>
+                <h2 class="section-title">大理论每日目标与昵称</h2>
+                <form id="goals-form" class="form-grid-2">
+                  <label>
+                    <span>海报署名昵称</span>
+                    <input type="text" id="goal-nickname" />
+                  </label>
+                  <label>
+                    <span>晚饭与大睡间隔（小时）</span>
+                    <input type="number" id="goal-gap" min="2" max="5" step="0.5" />
+                  </label>
+                  <label>
+                    <span>每日大水目标（ml）</span>
+                    <input type="number" id="goal-water" min="1000" max="4000" step="100" />
+                  </label>
+                  <label>
+                    <span>每日大菜目标（g）</span>
+                    <input type="number" id="goal-veggie" min="150" max="1000" step="50" />
+                  </label>
+                  <label>
+                    <span>每日蛋白目标（g）</span>
+                    <input type="number" id="goal-protein" min="30" max="200" step="5" />
+                  </label>
+                  <div class="align-end">
+                    <button type="submit" class="primary-btn small full">保存个人目标</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="section-eyebrow">OPEN AGENT & DATA SOVEREIGNTY · 数据 100% 归你</div>
+                <h2 class="section-title">开源数据主权 & Agent 接入</h2>
+                <p class="muted-sm">绝不像商业软件一样锁死导出。所有菜谱与记录支持一键导出 Markdown/JSON，同时开放标准 REST Agent 接口（<code>POST /api/agent/decide</code>），可直接对接 iOS 快捷指令或外部 Agent。</p>
+                <div class="btn-row wrap-row">
+                  <button class="ghost-btn small" id="btn-export-md">📝 导出全部菜谱 (Markdown)</button>
+                  <button class="ghost-btn small" id="btn-export-json">💾 导出完整备份 (JSON)</button>
+                  <label class="ghost-btn small file-btn">
+                    📂 导入 JSON 备份
+                    <input type="file" id="input-import-json" accept="application/json" hidden />
+                  </label>
+                  <button class="ghost-btn small" id="btn-copy-agent-curl">🤖 复制 Agent API 示例</button>
+                  <button class="danger-btn small" id="btn-reset-demo">重置初始示例数据</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Mobile Bottom Navigation -->
+      <nav class="mobile-nav" aria-label="移动端导航">
+        <button class="mnav-btn active" data-tab="today"><span>🌙</span><em>Agent</em></button>
+        <button class="mnav-btn" data-tab="recipes"><span>📖</span><em>菜谱</em></button>
+        <button class="mnav-btn" data-tab="plan"><span>📅</span><em>排菜</em></button>
+        <button class="mnav-btn" data-tab="grocery"><span>🛒</span><em>买菜</em></button>
+        <button class="mnav-btn" data-tab="studio"><span>🎨</span><em>海报</em></button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT / FRIDGE GENERATE RECIPE -->
+  <div class="modal-backdrop hidden" id="modal-import" role="dialog" aria-modal="true" aria-labelledby="modal-import-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="modal-import-title">✨ 导入或生成新菜谱</h3>
+        <button class="icon-btn" data-close-modal="modal-import" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="subtab-row" id="import-subtabs">
+        <button class="mode-chip active" data-import-mode="text">📋 粘贴小红书/抖音文案或链接</button>
+        <button class="mode-chip" data-import-mode="image">📸 上传菜谱截图</button>
+        <button class="mode-chip" data-import-mode="fridge">🧊 冰箱剩菜生成</button>
+      </div>
+
+      <div class="import-pane active" id="import-pane-text">
+        <div class="sample-bar">
+          <span class="muted-sm">没文案在手边？一键试玩：</span>
+          <button type="button" class="link-chip" data-sample="tomatoBeef">🍅 番茄肥牛煲</button>
+          <button type="button" class="link-chip" data-sample="spicyPork">🌶️ 重油水煮肉片（测大睡改写）</button>
+        </div>
+        <textarea
+          id="import-text-input"
+          rows="8"
+          placeholder="直接粘贴小红书、抖音、B站、下厨房的食谱文案，或者粘贴公开菜谱网页链接..."
+        ></textarea>
+      </div>
+
+      <div class="import-pane hidden" id="import-pane-image">
+        <div class="upload-drop" id="image-upload-box">
+          <input type="file" id="import-image-file" accept="image/*" />
+          <p>📸 点击选择小红书/抖音菜谱截图（需在「设置」填入支持视觉的模型 Key，如 qwen-vl / gpt-4o / gemini）</p>
+          <img id="import-image-preview" class="image-preview hidden" alt="截图预览" />
+        </div>
+      </div>
+
+      <div class="import-pane hidden" id="import-pane-fridge">
+        <p class="muted-sm">输入家里冰箱剩下的食材，Agent 按「大睡理论」给你凑一道 15 分钟零浪费快手菜：</p>
+        <input
+          type="text"
+          id="import-fridge-input"
+          placeholder="例如：半颗白菜、2个鸡蛋、一块嫩豆腐、几根香菜"
+        />
+        <div class="sample-bar">
+          <button type="button" class="link-chip" data-fridge-sample="半颗大白菜、2个鸡蛋、嫩豆腐、金针菇">白菜+鸡蛋+豆腐</button>
+          <button type="button" class="link-chip" data-fridge-sample="鸡胸肉、西兰花、胡萝卜、大蒜">鸡胸肉+西兰花</button>
+        </div>
+      </div>
+
+      <div class="modal-error hidden" id="import-error"></div>
+
+      <div class="modal-foot">
+        <button class="ghost-btn" data-close-modal="modal-import">取消</button>
+        <button class="primary-btn" id="btn-submit-import">✨ 立即结构化整理</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RECIPE DETAIL + SERVING SCALER + AI REWRITE -->
+  <div class="modal-backdrop hidden" id="modal-recipe" role="dialog" aria-modal="true">
+    <div class="modal-sheet wide" id="recipe-detail-body"></div>
+  </div>
+
+  <!-- MODAL: PICK RECIPE FOR MEAL PLAN SLOT -->
+  <div class="modal-backdrop hidden" id="modal-picker" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="picker-title">选择要排入的菜谱</h3>
+        <button class="icon-btn" data-close-modal="modal-picker" aria-label="关闭">✕</button>
+      </div>
+      <div class="picker-list" id="picker-list"></div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN OVERLAY: COOK MODE -->
+  <div class="cook-overlay hidden" id="cook-overlay" role="dialog" aria-modal="true">
+    <div class="cook-top">
+      <div>
+        <div class="cook-eyebrow">🍳 沉浸式烹饪模式 · 屏幕常亮防息屏</div>
+        <h2 id="cook-title">菜名</h2>
+      </div>
+      <button class="ghost-btn light" id="btn-exit-cook">退出烹饪</button>
+    </div>
+
+    <div class="cook-stage">
+      <div class="cook-step-counter" id="cook-step-counter">第 1 / 4 步</div>
+      <p class="cook-step-text" id="cook-step-text"></p>
+      <div class="cook-timers" id="cook-timers"></div>
+    </div>
+
+    <div class="cook-bottom">
+      <button class="ghost-btn light" id="btn-cook-prev">← 上一步</button>
+      <button class="ghost-btn light" id="btn-cook-speak">🔊 语音朗读此步</button>
+      <button class="primary-btn" id="btn-cook-next">下一步 →</button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

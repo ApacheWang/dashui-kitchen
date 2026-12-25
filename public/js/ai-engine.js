@@ -1,0 +1,493 @@
+import { evaluateSleepScore } from './rhythm.js';
+import { inferCategory } from './grocery.js';
+import { isNativeApp } from './native-bridge.js';
+
+function hasCustomAiConfig(aiSettings) {
+  return Boolean(aiSettings?.baseUrl?.trim() && aiSettings?.model?.trim());
+}
+
+async function callOpenAiCompatible(aiSettings, messages, temperature = 0.4) {
+  const baseUrl = (aiSettings.baseUrl || '').trim().replace(/\/+$/, '');
+  const model = (aiSettings.model || '').trim();
+  const apiKey = (aiSettings.apiKey || '').trim();
+
+  if (!isNativeApp() && aiSettings.useProxy !== false) {
+    const res = await fetch('/api/ai-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl, apiKey, model, messages, temperature }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error?.message || data.error || `AI 请求失败 (${res.status})`);
+    }
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error('模型未返回有效内容');
+    return content;
+  }
+
+  const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model, messages, temperature }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error?.message || data.error || `AI 直连失败 (${res.status})`);
+  }
+  return data.choices?.[0]?.message?.content || '';
+}
+
+function extractJsonObject(text) {
+  const cleaned = String(text)
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error('模型返回格式不是有效 JSON');
+  }
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+function pickDishImage(title = '') {
+  if (/三文鱼/.test(title)) return '/assets/dish-salmon.jpg';
+  if (/鱼/.test(title)) return '/assets/dish-bass.jpg';
+  if (/虾/.test(title)) return '/assets/dish-shrimp.jpg';
+  if (/鸡/.test(title)) return '/assets/dish-chicken-broccoli.jpg';
+  if (/番茄|西红柿/.test(title)) return '/assets/dish-tomato-tofu.jpg';
+  if (/牛|猪|肉/.test(title)) return '/assets/dish-beef-radish.jpg';
+  if (/粥/.test(title)) return '/assets/dish-congee.jpg';
+  if (/白菜|青菜|豆腐|时蔬/.test(title)) return '/assets/dish-veggie-pot.jpg';
+  return '/assets/takeout-steam.jpg';
+}
+
+function sanitizeRecipeObject(raw, fallbackSource = 'AI 解析') {
+  const ingredients = Array.isArray(raw.ingredients)
+    ? raw.ingredients
+        .map((ing) => ({
+          name: String(ing.name || '').trim(),
+          amount: ing.amount === null || ing.amount === '' ? null : Number(ing.amount) || null,
+          unit: String(ing.unit || '').trim(),
+          category: ing.category || inferCategory(ing.name || ''),
+        }))
+        .filter((i) => i.name)
+    : [];
+
+  const steps = Array.isArray(raw.steps)
+    ? raw.steps.map((s) => String(s).replace(/^\d+[.、)）]\s*/, '').trim()).filter(Boolean)
+    : [];
+
+  const recipe = {
+    id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: String(raw.title || '未命名家常菜').trim(),
+    subtitle: String(raw.subtitle || 'AI 整理 · 可随时编辑').trim(),
+    source: String(raw.source || fallbackSource).trim(),
+    servings: Math.max(1, Math.min(10, Number(raw.servings) || 2)),
+    cookMinutes: Math.max(5, Math.min(180, Number(raw.cookMinutes) || 20)),
+    calories: Math.max(80, Number(raw.calories) || 380),
+    proteinGrams: Math.max(0, Number(raw.proteinGrams) || estimateProtein(ingredients)),
+    veggieGrams: Math.max(0, Number(raw.veggieGrams) || estimateVeggies(ingredients)),
+    tags: Array.isArray(raw.tags) && raw.tags.length ? raw.tags.slice(0, 4) : ['家常菜'],
+    emoji: raw.emoji || pickEmoji(raw.title || ''),
+    image: raw.image || pickDishImage(raw.title || ''),
+    accentColor: '#D95D39',
+    ingredients,
+    steps: steps.length ? steps : ['准备好全部食材洗净切配。', '按先难熟后易熟的顺序烹制至熟透，调味即可出锅。'],
+    createdAt: new Date().toISOString(),
+  };
+
+  const evaluated = evaluateSleepScore(recipe);
+  recipe.sleepScore = Number(raw.sleepScore) >= 1 && Number(raw.sleepScore) <= 5 ? Number(raw.sleepScore) : evaluated.sleepScore;
+  recipe.sleepTip = raw.sleepTip || evaluated.sleepTip;
+
+  if (recipe.sleepScore >= 4 && !recipe.tags.includes('大睡友好')) {
+    recipe.tags.unshift('大睡友好');
+  }
+  if (recipe.veggieGrams >= 250 && !recipe.tags.includes('大菜达标')) {
+    recipe.tags.push('大菜达标');
+  }
+  if (recipe.proteinGrams >= 30 && !recipe.tags.includes('薄肌高蛋白')) {
+    recipe.tags.push('薄肌高蛋白');
+  }
+  recipe.tags = [...new Set(recipe.tags)].slice(0, 4);
+  return recipe;
+}
+
+function estimateVeggies(ingredients) {
+  let total = 0;
+  for (const i of ingredients) {
+    if (i.category === 'veggie') {
+      if (i.unit === 'g' || i.unit === '克') total += Number(i.amount) || 120;
+      else if (i.unit === '个' || i.unit === '根' || i.unit === '颗') total += (Number(i.amount) || 1) * 140;
+      else total += 120;
+    }
+  }
+  return Math.min(800, Math.round(total));
+}
+
+function estimateProtein(ingredients) {
+  let total = 0;
+  for (const i of ingredients) {
+    if (i.category === 'protein') {
+      if (/蛋/.test(i.name)) total += (Number(i.amount) || 2) * 7;
+      else if (i.unit === 'g' || i.unit === '克') total += Math.round((Number(i.amount) || 150) * 0.2);
+      else total += 28;
+    } else if (/豆腐/.test(i.name)) {
+      total += 18;
+    }
+  }
+  return Math.min(120, Math.round(total));
+}
+
+function pickEmoji(title) {
+  if (/鱼|三文鱼/.test(title)) return '🐟';
+  if (/虾/.test(title)) return '🦐';
+  if (/鸡/.test(title)) return '🍗';
+  if (/牛|肥牛/.test(title)) return '🥩';
+  if (/猪|肉/.test(title)) return '🍖';
+  if (/番茄|西红柿/.test(title)) return '🍅';
+  if (/蛋/.test(title)) return '🥚';
+  if (/粥|汤|煲/.test(title)) return '🍲';
+  if (/面|粉/.test(title)) return '🍜';
+  return '🥘';
+}
+
+export async function parseRecipeInput({ text, url, imageDataUrl, aiSettings }) {
+  let workingText = (text || '').trim();
+  let sourceLabel = '手动/文本导入';
+
+  // If input looks like a URL (or url passed), try backend fetch first
+  const detectedUrl = url?.trim() || (workingText.match(/https?:\/\/[^\s]+/)?.[0] || '');
+  if (detectedUrl && workingText.length < 180) {
+    try {
+      const fetchRes = await fetch('/api/fetch-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: detectedUrl }),
+      });
+      const fetched = await fetchRes.json();
+      if (fetchRes.ok && (fetched.text || fetched.description || fetched.title)) {
+        sourceLabel = new URL(fetched.url || detectedUrl).hostname.replace(/^www\./, '');
+        workingText = [fetched.title, fetched.description, fetched.ldJson, fetched.text].filter(Boolean).join('\n\n');
+      } else if (!workingText || workingText === detectedUrl) {
+        throw new Error(fetched.error || '无法读取该链接，请直接复制原文文案或上传截图');
+      }
+    } catch (err) {
+      if (!workingText || workingText === detectedUrl) {
+        throw err;
+      }
+    }
+  }
+
+  // Real LLM path if user configured API
+  if (hasCustomAiConfig(aiSettings)) {
+    const systemPrompt = `你是「大睡食堂」的中文菜谱结构化专家。将用户给的食谱文案/网页内容/截图整理为严格 JSON（不要任何 markdown 代码块和多余解释）：
+{
+  "title": "菜名",
+  "subtitle": "一句简短卖点（如：15分钟快手·清淡助眠）",
+  "source": "来源平台或作者",
+  "servings": 2,
+  "cookMinutes": 20,
+  "calories": 380,
+  "proteinGrams": 32,
+  "veggieGrams": 260,
+  "sleepScore": 1到5整数（重油重辣宵夜给1-2，温和清淡易消化给4-5）,
+  "sleepTip": "结合睡前3小时饮食原则的一句实用建议",
+  "tags": ["从 大睡友好/薄肌高蛋白/大菜达标/15分钟快手/空气炸锅/省钱防浪费 中选2-4个"],
+  "ingredients": [{"name":"食材名","amount":数字或null,"unit":"单位如g/个/勺/适量","category":"veggie|protein|staple|dairy|seasoning"}],
+  "steps": ["精炼可照做的步骤1，保留关键分钟数和火候"]
+}`;
+
+    const userContent = imageDataUrl
+      ? [
+          { type: 'text', text: workingText || '请识别这张菜谱截图中的菜名、食材用量和步骤，整理为结构化 JSON。' },
+          { type: 'image_url', image_url: { url: imageDataUrl } },
+        ]
+      : `请提取下面内容中的菜谱信息：\n\n${workingText.slice(0, 8000)}`;
+
+    const rawReply = await callOpenAiCompatible(aiSettings, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ]);
+    const parsed = extractJsonObject(rawReply);
+    return { recipe: sanitizeRecipeObject(parsed, sourceLabel), mode: 'llm' };
+  }
+
+  // Offline smart Chinese parser (zero API key required!)
+  if (imageDataUrl && !workingText) {
+    throw new Error('识别菜谱截图需要填入支持视觉的模型 API（在「设置」中填入兼容 OpenAI 的 Key，如通义千问/GPT/Gemini），或直接粘贴文案离线秒解析！');
+  }
+  return { recipe: parseChineseRecipeOffline(workingText, sourceLabel), mode: 'offline' };
+}
+
+export function parseChineseRecipeOffline(rawText, fallbackSource = '离线智能解析') {
+  const lines = String(rawText)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (!lines.length) {
+    throw new Error('请粘贴食谱文案或链接');
+  }
+
+  let title = lines[0]
+    .replace(/^[【\[#\s]+|[】\]#\s]+$/g, '')
+    .replace(/^(菜谱|食谱|做法)[:：]?\s*/, '')
+    .slice(0, 28);
+
+  const sourceLine = lines.find((l) => /^来源[:：]/.test(l));
+  const source = sourceLine ? sourceLine.replace(/^来源[:：]\s*/, '') : fallbackSource;
+
+  const servingsMatch = rawText.match(/(\d+)\s*人份/);
+  const servings = servingsMatch ? Number(servingsMatch[1]) : 2;
+
+  const timeMatch = rawText.match(/(?:耗时|时间|用时)[:：]?\s*(\d+)\s*分钟/) || rawText.match(/(\d+)\s*分钟搞定/);
+  const cookMinutes = timeMatch ? Number(timeMatch[1]) : 20;
+
+  const ingredients = [];
+  const steps = [];
+  let section = 'auto';
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^(来源|份量|耗时)/.test(line)) continue;
+    if (/^(食材|准备食材|用料|配料|材料)/.test(line)) {
+      section = 'ingredients';
+      continue;
+    }
+    if (/^(做法|步骤|烹饪步骤|制作步骤)/.test(line)) {
+      section = 'steps';
+      continue;
+    }
+
+    if (section === 'steps' || /^\d+[.、)）]/.test(line)) {
+      section = 'steps';
+      steps.push(line.replace(/^\d+[.、)）]\s*/, '').trim());
+      continue;
+    }
+
+    // Try matching ingredient line: "番茄 2个（约300g）" or "盐：少许"
+    const cleaned = line.replace(/^[-•·*]\s*/, '');
+    const m = cleaned.match(/^([\u4e00-\u9fa5A-Za-z0-9]+)\s*[:：]?\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z\u4e00-\u9fa5]*)/);
+    if (m && (section === 'ingredients' || cleaned.length <= 24)) {
+      ingredients.push({
+        name: m[1].trim(),
+        amount: Number(m[2]),
+        unit: (m[3] || '').trim(),
+        category: inferCategory(m[1]),
+      });
+      continue;
+    }
+
+    const mLoose = cleaned.match(/^([\u4e00-\u9fa5A-Za-z]+)\s*[:：\s]+(少许|适量|半个|一把|几片|若干)/);
+    if (mLoose && section === 'ingredients') {
+      ingredients.push({
+        name: mLoose[1].trim(),
+        amount: null,
+        unit: mLoose[2].trim(),
+        category: inferCategory(mLoose[1]),
+      });
+    } else if (section === 'ingredients' && cleaned.length <= 16) {
+      ingredients.push({
+        name: cleaned,
+        amount: null,
+        unit: '适量',
+        category: inferCategory(cleaned),
+      });
+    } else if (line.length > 16) {
+      steps.push(line);
+    }
+  }
+
+  return sanitizeRecipeObject(
+    {
+      title: title || '导入的家常菜',
+      subtitle: `${cookMinutes}分钟 · 本地引擎即时整理`,
+      source,
+      servings,
+      cookMinutes,
+      ingredients,
+      steps,
+    },
+    source
+  );
+}
+
+export async function generateFridgeRecipe({ fridgeItems, aiSettings }) {
+  const clean = String(fridgeItems || '').trim();
+  if (!clean) throw new Error('先输入你冰箱里剩下的食材，比如：半颗白菜、2个鸡蛋、嫩豆腐');
+
+  if (hasCustomAiConfig(aiSettings)) {
+    const prompt = `我冰箱里现在有这些食材：${clean}。
+请遵循「大睡理论」（晚饭清淡易消化、20分钟内搞定、尽量少洗碗、蔬菜和蛋白兼顾），只用这些食材加家里常见基础调料，设计一道好吃的家常菜，严格输出 JSON：
+{
+  "title": "菜名",
+  "subtitle": "一句卖点",
+  "servings": 2,
+  "cookMinutes": 15,
+  "calories": 340,
+  "proteinGrams": 28,
+  "veggieGrams": 280,
+  "sleepScore": 5,
+  "sleepTip": "睡前食用建议",
+  "tags": ["大睡友好", "省钱防浪费", "15分钟快手"],
+  "ingredients": [{"name":"食材","amount":数字或null,"unit":"单位","category":"veggie|protein|staple|dairy|seasoning"}],
+  "steps": ["步骤1", "步骤2"]
+}`;
+    const reply = await callOpenAiCompatible(aiSettings, [{ role: 'user', content: prompt }], 0.6);
+    return { recipe: sanitizeRecipeObject(extractJsonObject(reply), 'AI 冰箱清库存'), mode: 'llm' };
+  }
+
+  // Offline deterministic fridge composer
+  const items = clean
+    .split(/[,，、\s\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+
+  const mainTitle = items.slice(0, 3).join('') + '暖胃一锅焖';
+  const ingredients = items.map((raw) => {
+    const m = raw.match(/^([0-9半两一二三四五]+)?([个颗块根把盒袋斤克g]+)?(.+)$/);
+    const name = m ? m[3].trim() : raw;
+    return {
+      name: name || raw,
+      amount: inferCategory(name) === 'veggie' ? 200 : 150,
+      unit: 'g',
+      category: inferCategory(name),
+    };
+  });
+  ingredients.push(
+    { name: '大蒜', amount: 2, unit: '瓣', category: 'seasoning' },
+    { name: '生抽', amount: 1.5, unit: '勺', category: 'seasoning' },
+    { name: '蚝油', amount: 0.5, unit: '勺', category: 'seasoning' },
+    { name: '盐', amount: 0.5, unit: '小勺', category: 'seasoning' }
+  );
+
+  const recipe = sanitizeRecipeObject(
+    {
+      title: mainTitle,
+      subtitle: '冰箱剩菜清库存 · 15分钟不浪费',
+      source: '冰箱清库存 · 离线引擎',
+      servings: 2,
+      cookMinutes: 15,
+      sleepScore: 5,
+      sleepTip: '用清焖替代重油爆炒，既清掉了冰箱库存，又对晚间睡眠零负担。',
+      tags: ['省钱防浪费', '大睡友好', '15分钟快手'],
+      ingredients,
+      steps: [
+        `将 ${items.join('、')} 全部洗净改刀切小块，耐煮的放一起，易熟叶菜单独放。`,
+        '锅底刷薄油，爆香蒜末，倒入耐煮食材翻炒 2 分钟逼出香味。',
+        '加半碗开水、1.5 勺生抽和半勺蚝油，中小火盖盖焖 6 分钟。',
+        '最后放入易熟食材再焖 2 分钟，尝味补少许盐即可直接端锅开吃！',
+      ],
+    },
+    '冰箱清库存'
+  );
+  return { recipe, mode: 'offline' };
+}
+
+export const REWRITE_MODES = [
+  { id: 'big-sleep', label: '🌙 大睡友好版', desc: '减油减辣、暖胃易消化、不反酸' },
+  { id: 'lean-muscle', label: '💪 薄肌高蛋白版', desc: '拉高优质蛋白、降多余油脂' },
+  { id: 'fast-15', label: '⚡ 15分钟快手版', desc: '精简步骤、合并焯炒、下班救急' },
+  { id: 'airfryer', label: '🌀 空气炸锅少洗碗版', desc: '零油烟免看火、解放双手' },
+];
+
+export async function rewriteRecipe({ recipe, modeId, aiSettings }) {
+  const modeMeta = REWRITE_MODES.find((m) => m.id === modeId) || REWRITE_MODES[0];
+
+  if (hasCustomAiConfig(aiSettings)) {
+    const prompt = `请将下面这道菜谱改写为「${modeMeta.label}」（目标：${modeMeta.desc}）。
+原菜谱 JSON：
+${JSON.stringify({
+  title: recipe.title,
+  servings: recipe.servings,
+  cookMinutes: recipe.cookMinutes,
+  ingredients: recipe.ingredients,
+  steps: recipe.steps,
+})}
+严格返回改写后的 JSON（字段包含 title, subtitle, servings, cookMinutes, calories, proteinGrams, veggieGrams, sleepScore, sleepTip, tags, ingredients, steps），不要输出任何额外说明。`;
+    const reply = await callOpenAiCompatible(aiSettings, [{ role: 'user', content: prompt }], 0.5);
+    const rewritten = sanitizeRecipeObject(extractJsonObject(reply), `AI 魔改 · ${modeMeta.label}`);
+    return { recipe: rewritten, mode: 'llm' };
+  }
+
+  // Offline culinary transformation engine
+  const next = structuredClone(recipe);
+  next.id = `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  next.createdAt = new Date().toISOString();
+
+  if (modeId === 'big-sleep') {
+    next.title = `${recipe.title.replace(/（.*?版）$/, '')}（大睡清淡版）`;
+    next.subtitle = '减油减辣 70% · 睡前 3 小时安心吃不反酸';
+    next.ingredients = recipe.ingredients
+      .filter((i) => !/火锅底料|干辣椒|花椒|辣油/.test(i.name))
+      .map((i) => {
+        if (i.category === 'seasoning' && /食用油|热油|植物油|花生油|菜籽油|橄榄油|红油|香油/.test(i.name) && i.amount) {
+          return { ...i, amount: Math.min(i.amount, 1), unit: '勺' };
+        }
+        if (/豆瓣酱/.test(i.name)) return { ...i, name: '番茄酱/鲜菌菇汁', amount: 1, unit: '勺' };
+        return i;
+      });
+    next.steps = recipe.steps.map((s) =>
+      s
+        .replace(/80ml热油|热油至冒烟|泼在香料上/g, '少许温香油提味')
+        .replace(/火锅底料|豆瓣酱/g, '清鲜菌菇高汤')
+        .replace(/干辣椒和花椒/g, '葱花和少许白芝麻')
+    );
+    next.steps.push('大睡提示：用鲜味替代麻辣重油，出锅撇去表面浮油，尽量在睡前 3 小时吃完。');
+    next.calories = Math.round((recipe.calories || 420) * 0.78);
+    next.sleepScore = 5;
+    next.sleepTip = '已完成大睡友好改写：去掉了刺激性辣油与重油脂，夜间不反酸、更好进入深睡。';
+    next.tags = ['大睡友好', '减油减辣', '暖胃易消化'];
+  } else if (modeId === 'lean-muscle') {
+    next.title = `${recipe.title.replace(/（.*?版）$/, '')}（薄肌高蛋白版）`;
+    next.subtitle = '蛋白质 +40% · 穿衣显瘦脱衣有线条';
+    next.ingredients = recipe.ingredients.map((i) => {
+      if (i.category === 'protein' && i.amount) {
+        return { ...i, amount: Math.round(i.amount * 1.4) };
+      }
+      if (i.category === 'seasoning' && /食用油|热油|植物油|花生油|菜籽油|橄榄油|红油/.test(i.name) && i.amount) {
+        return { ...i, amount: 0.5, unit: '勺' };
+      }
+      return i;
+    });
+    if (!next.ingredients.some((i) => /鸡胸|虾|蛋|豆腐/.test(i.name))) {
+      next.ingredients.unshift({ name: '鸡蛋/鸡胸肉加量', amount: 120, unit: 'g', category: 'protein' });
+    }
+    next.proteinGrams = Math.round((recipe.proteinGrams || 25) * 1.45);
+    next.calories = Math.round((recipe.calories || 380) * 0.95);
+    next.steps = [...recipe.steps, '薄肌要点：主食替换为杂粮饭或紫薯 150g，保证训练后优质蛋白吸收。'];
+    next.tags = ['薄肌高蛋白', '大睡友好', '低脂增肌'];
+  } else if (modeId === 'fast-15') {
+    next.title = `${recipe.title.replace(/（.*?版）$/, '')}（15分钟快手版）`;
+    next.subtitle = '合并步骤少洗碗 · 下班饿了立刻吃上';
+    next.cookMinutes = Math.min(15, recipe.cookMinutes || 15);
+    next.steps = [
+      '所有食材提前一次切配好，耐煮与易熟分开摆盘（3 分钟）。',
+      '采用一锅焖/快炒法：少油爆香葱蒜，先下主食材大火翻炒 4 分钟。',
+      '淋入提前兑好的生抽+蚝油+半碗水碗汁，下配菜盖盖焖 5 分钟收汁即成。',
+    ];
+    next.sleepScore = Math.min(5, (recipe.sleepScore || 4) + 1);
+    next.tags = ['15分钟快手', '大睡友好', '下班救急'];
+  } else {
+    next.title = `${recipe.title.replace(/（.*?版）$/, '')}（空气炸锅版）`;
+    next.subtitle = '零油烟不看火 · 放进去就能去洗澡';
+    next.cookMinutes = 16;
+    next.steps = [
+      '主食材与耐烤蔬菜切匀块，拌入生抽、黑胡椒与 1 喷橄榄油抓匀。',
+      '空气炸锅垫油纸，铺平食材 180℃ 烤 8 分钟。',
+      '拉出炸篮翻面（此时放入易熟绿叶菜或撒蒜末），185℃ 再烤 6 分钟即成，油纸一扔免刷锅！',
+    ];
+    next.sleepScore = 5;
+    next.tags = ['空气炸锅', '零油烟', '大睡友好'];
+  }
+
+  return { recipe: next, mode: 'offline' };
+}

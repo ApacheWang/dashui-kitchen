@@ -1,0 +1,68 @@
+name: Build Android APK (大睡食堂)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Sync Capacitor Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DaShui-Kitchen-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish GitHub Release with APK
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-apk
+          name: 大睡食堂 DaShui Kitchen v1.0.0 (Android APK)
+          body: |
+            🌙 **大睡食堂 · DaShui Kitchen v1.0.0 手机原生版**
+
+            > AI 时代身体最重要：电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿（饮食、喝水、睡眠）。
+
+            - 📦 直接下载下方 `app-debug.apk` 安装到 Android 手机即可使用（体积约 6MB，对比 278MB 重型容器壳轻 40 倍！）
+            - 🔔 支持系统级本地定时提醒（喝大水 / 晚饭 3 小时封筷红线 / 断电大睡）
+            - 🛵 支持原生唤起美团外卖 / 淘宝闪购(饿了么) / 京东秒送
+            - 📸 全系真实高清菜谱实拍图 + 3:4 小红书战报海报系统分享
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
