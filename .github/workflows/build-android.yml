@@ -36,6 +36,12 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Restore stable debug signing keystore (prevents losing Accessibility/data on upgrades)
+        if: ${{ secrets.DASHUI_DEBUG_KEYSTORE_B64 != '' }}
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.DASHUI_DEBUG_KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
+
       - name: Build Debug APK
         working-directory: android
         run: |
@@ -52,14 +58,14 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0-apk
-          name: 大睡食堂 DaShui Kitchen v2.1.0 (真·AI 对话大脑 + 修复美团外卖无障碍识别)
+          tag_name: v2.2.0-apk
+          name: 大睡食堂 DaShui Kitchen v2.2.0 (修复京东秒送循环 + 固定签名永不掉无障碍)
           body: |
-            🌙 **大睡食堂 · DaShui Kitchen v2.1.0**
+            🌙 **大睡食堂 · DaShui Kitchen v2.2.0**
 
-            - 🛠️ **修复美团外卖无障碍卡住问题**：通过 `getWindows()` 精准定位前台外卖应用窗口（不再被自身悬浮条干扰），精准点击美团搜索框 `txt_search_normal`，并将悬浮「停止」条移至底部导航栏上方，彻底不挡顶部搜索栏！
-            - 🧠 **首页对话升级为真·AI Tool-Calling 大脑**：兼容火山方舟 DeepSeek V4.1（带折叠思考链 `reasoning_content` 展示）、DeepSeek 官方、通义千问、Gemini、Ollama；支持自然语言直接驱动喝水、排菜、清冰箱、一键启动外卖自动点单。
-            - 📋 **设置页新增一键粘贴 `.env` 自动解析配置**，安全存本机、零密钥泄露。
+            - 🛠️ **修复京东秒送/美团反复点击频道入口死循环**：增加频道已进入识别 + 通用搜索栏精准定位（支持定位搜索按钮同排左侧输入框，通吃美团/京东秒送/饿了么）。
+            - 🔐 **正式启用固定签名 Keystore**：从 v2.2.0 起所有后续版本均可直接覆盖升级，**无障碍权限、API Key 与本地数据永久保留**！
+            - ✨ 优化手机端输入框占位字单行显示。
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

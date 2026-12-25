@@ -101,6 +101,7 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
     private Stage stage = Stage.IDLE;
     private int stepCount = 0;
     private int maxSteps = 22;
+    private boolean enteredChannel = false;
     private boolean remarkAttempted = false;
     private boolean addedToCart = false;
     private final List<String> actionHistory = new ArrayList<>();
@@ -195,6 +196,7 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
             stepInFlight = false;
             stage = Stage.WAIT_APP;
             stepCount = 0;
+            enteredChannel = false;
             remarkAttempted = false;
             addedToCart = false;
             actionHistory.clear();
@@ -367,31 +369,39 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
             stage = Stage.FIND_SEARCH;
         }
 
-        // If inside a super-app home (Meituan main / Taobao / JD), enter 外卖/闪购/秒送 first
+        // If inside a super-app home (Meituan main / Taobao / JD), enter 外卖/闪购/秒送 ONCE only!
         if (stage == Stage.FIND_SEARCH) {
-            if ("com.sankuai.meituan".equals(activePkg)) {
-                NodeItem waimaiTab = findExactOrPrefixNode(nodes, Arrays.asList("外卖", "美团外卖"));
-                if (waimaiTab != null && waimaiTab.bounds.top < (int) (screenH * 0.55)) {
-                    updateOverlayText("🛵 进入美团「外卖」频道...");
-                    tapNode(waimaiTab);
-                    scheduleNextTick(2000);
-                    return;
-                }
-            } else if ("com.taobao.taobao".equals(activePkg)) {
-                NodeItem shangou = findExactOrPrefixNode(nodes, Arrays.asList("闪购", "淘宝闪购", "饿了么", "外卖"));
-                if (shangou != null && shangou.bounds.top < (int) (screenH * 0.55)) {
-                    updateOverlayText("🛵 进入淘宝闪购/外卖频道...");
-                    tapNode(shangou);
-                    scheduleNextTick(2000);
-                    return;
-                }
-            } else if ("com.jingdong.app.mall".equals(activePkg)) {
-                NodeItem miaosong = findExactOrPrefixNode(nodes, Arrays.asList("秒送", "京东秒送", "外卖", "品质外卖"));
-                if (miaosong != null && miaosong.bounds.top < (int) (screenH * 0.55)) {
-                    updateOverlayText("🛵 进入京东秒送/外卖频道...");
-                    tapNode(miaosong);
-                    scheduleNextTick(2000);
-                    return;
+            if (!enteredChannel) {
+                boolean alreadyInDelivery = findNodeByKeywords(nodes, Arrays.asList("自营秒送", "美食", "超市秒送", "甜点饮品", "起送")) != null;
+                if (alreadyInDelivery) {
+                    enteredChannel = true;
+                } else if ("com.sankuai.meituan".equals(activePkg)) {
+                    NodeItem waimaiTab = findExactOrPrefixNode(nodes, Arrays.asList("外卖", "美团外卖"));
+                    if (waimaiTab != null && waimaiTab.bounds.top < (int) (screenH * 0.55)) {
+                        enteredChannel = true;
+                        updateOverlayText("🛵 进入美团「外卖」频道...");
+                        tapNode(waimaiTab);
+                        scheduleNextTick(2000);
+                        return;
+                    }
+                } else if ("com.taobao.taobao".equals(activePkg)) {
+                    NodeItem shangou = findExactOrPrefixNode(nodes, Arrays.asList("闪购", "淘宝闪购", "饿了么", "外卖"));
+                    if (shangou != null && shangou.bounds.top < (int) (screenH * 0.55)) {
+                        enteredChannel = true;
+                        updateOverlayText("🛵 进入淘宝闪购/外卖频道...");
+                        tapNode(shangou);
+                        scheduleNextTick(2000);
+                        return;
+                    }
+                } else if ("com.jingdong.app.mall".equals(activePkg)) {
+                    NodeItem miaosong = findExactOrPrefixNode(nodes, Arrays.asList("秒送", "京东秒送", "品质外卖", "外卖"));
+                    if (miaosong != null && miaosong.bounds.top < (int) (screenH * 0.55)) {
+                        enteredChannel = true;
+                        updateOverlayText("🛵 进入京东秒送/外卖频道...");
+                        tapNode(miaosong);
+                        scheduleNextTick(2000);
+                        return;
+                    }
                 }
             }
 
@@ -403,10 +413,24 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
                 // Find search trigger bar near top of screen
                 NodeItem searchTrigger = findTopSearchTrigger(nodes, screenH);
                 if (searchTrigger != null) {
-                    updateOverlayText("🔍 点击顶部搜索栏...");
+                    updateOverlayText("🔍 打开顶部搜索栏...");
                     tapNode(searchTrigger);
                     stage = Stage.TYPE_QUERY;
-                    scheduleNextTick(1600);
+                    scheduleNextTick(1700);
+                    return;
+                }
+                // Universal fallback: tap left of the top '搜索' button on the exact same row!
+                NodeItem rightSearchBtn = findSearchSubmitButton(nodes, screenH);
+                if (rightSearchBtn != null) {
+                    float tapX = screenW * 0.38f;
+                    float tapY = rightSearchBtn.bounds.centerY();
+                    updateOverlayText("🔍 点击搜索输入框...");
+                    showVisualCursor(tapX, tapY);
+                    mainHandler.postDelayed(() -> {
+                        if (running) performGestureTap(tapX, tapY);
+                    }, 220);
+                    stage = Stage.TYPE_QUERY;
+                    scheduleNextTick(1800);
                     return;
                 }
             }
