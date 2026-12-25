@@ -8,6 +8,7 @@ import {
   ensureTodayLog,
   computeSleepStreak,
   getRecent7DaysNutrition,
+  NUTRIENT_DRI,
   exportRecipesAsMarkdown,
   resetToDefaultState,
 } from './storage.js';
@@ -30,7 +31,9 @@ import {
   haversineMeters,
   MAP_WALK_PRESETS,
   openNearbyInMapApp,
+  fetchLiveAirAndWeather,
 } from './walk-map.js';
+import { loadHowToCookCatalog, loadCnFoodDb } from './food-db.js';
 import {
   DELIVERY_PLATFORMS,
   GROCERY_PLATFORMS,
@@ -88,6 +91,18 @@ let wakeLock = null;
 // Snap Meal Photo state
 let snapMealImageFull = null;
 let snapMealType = inferMealTypeByClock();
+
+// Open Recipe Catalog (313 HowToCook recipes loaded on-demand, combined with user recipes!)
+let openCatalogRecipes = [];
+let recipeDisplayLimit = 24;
+
+function getAllRecipes() {
+  return [...state.recipes, ...openCatalogRecipes];
+}
+
+function findRecipeById(id) {
+  return state.recipes.find((r) => r.id === id) || openCatalogRecipes.find((r) => r.id === id) || null;
+}
 
 // Walk Map state ("出去走走")
 let walkMap = null;
@@ -184,13 +199,25 @@ function getTodayStats() {
   let mealFat = 0;
   let mealVeggie = 0;
 
+  // Strictly sum all 16 nutrients only when measured (null means unmeasured / info missing)
+  const nutrients = {};
+  for (const def of NUTRIENT_DRI) {
+    nutrients[def.key] = null;
+  }
+
   if (loggedMeals.length > 0) {
     for (const m of loggedMeals) {
       mealCalories += Number(m.totalCalories) || 0;
-      mealProtein += Number(m.proteinGrams) || 0;
-      mealCarbs += Number(m.carbsGrams) || 0;
-      mealFat += Number(m.fatGrams) || 0;
-      mealVeggie += Number(m.veggieGrams) || 0;
+      if (m.proteinGrams != null) mealProtein += Number(m.proteinGrams) || 0;
+      if (m.carbsGrams != null) mealCarbs += Number(m.carbsGrams) || 0;
+      if (m.fatGrams != null) mealFat += Number(m.fatGrams) || 0;
+      if (m.veggieGrams != null) mealVeggie += Number(m.veggieGrams) || 0;
+      for (const def of NUTRIENT_DRI) {
+        const val = m[def.key];
+        if (val !== null && val !== undefined && !Number.isNaN(Number(val))) {
+          nutrients[def.key] = Math.round(((nutrients[def.key] || 0) + Number(val)) * 10) / 10;
+        }
+      }
     }
   } else {
     for (const slot of ['lunch', 'dinner']) {
@@ -200,6 +227,10 @@ function getTodayStats() {
         mealProtein += Math.round((r.proteinGrams || 0) / Math.max(1, r.servings || 1));
       }
     }
+  }
+
+  if (log.extraProteinG) {
+    nutrients.proteinGrams = Math.round(((nutrients.proteinGrams || 0) + log.extraProteinG) * 10) / 10;
   }
 
   return {
@@ -212,6 +243,7 @@ function getTodayStats() {
     waterMl: log.waterMl || 0,
     veggieG: Math.round(mealVeggie + (log.extraVeggieG || 0)),
     proteinG: Math.round(mealProtein + (log.extraProteinG || 0)),
+    nutrients,
     loggedMeals,
     dinnerDone: Boolean(log.dinnerDone),
     sleepReady: Boolean(log.sleepReady),
@@ -288,9 +320,11 @@ function switchTab(tab) {
 
 function updateNavBadges() {
   const rc = $('#nav-recipe-count');
-  if (rc) rc.textContent = String(state.recipes.length);
+  if (rc) rc.textContent = String(getAllRecipes().length);
+  const allBtn = $('[data-tag="all"]');
+  if (allBtn) allBtn.textContent = `全部（${getAllRecipes().length}）`;
   const weekKeys = getWeekDates().map((d) => d.key);
-  const g = buildGroceryList(state, weekKeys);
+  const g = buildGroceryList({ ...state, recipes: getAllRecipes() }, weekKeys);
   const gc = $('#nav-grocery-count');
   if (gc) gc.textContent = String(Math.max(0, g.totalToBuy - g.checkedCount));
   const wp = $('#nav-walk-pill');
@@ -728,11 +762,12 @@ async function handleAgentMessage(rawInput) {
 
 function renderRecipes() {
   const q = searchQuery.trim().toLowerCase();
-  const filtered = state.recipes.filter((r) => {
-    const tagMatch = activeTag === 'all' || (r.tags || []).includes(activeTag);
+  const all = getAllRecipes();
+  const filtered = all.filter((r) => {
+    const tagMatch = activeTag === 'all' || r.category === activeTag || (r.tags || []).includes(activeTag);
     if (!tagMatch) return false;
     if (!q) return true;
-    const blob = [r.title, r.subtitle, r.source, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name)]
+    const blob = [r.title, r.subtitle, r.category, r.source, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name)]
       .join(' ')
       .toLowerCase();
     return blob.includes(q);
@@ -743,39 +778,48 @@ function renderRecipes() {
     return;
   }
 
-  $('#recipe-grid').innerHTML = filtered
-    .map(
-      (r) => `
-      <article class="recipe-card" data-open-recipe="${esc(r.id)}">
-        <div class="recipe-cover-wrap">
-          <img class="recipe-cover-img" src="${esc(r.image || '/assets/dish-tomato-tofu.jpg')}" alt="${esc(r.title)}" loading="lazy" />
-          <div class="recipe-cover-scrim"></div>
-          <span class="recipe-cover-badge">大睡 ${'★'.repeat(r.sleepScore || 4)}${'☆'.repeat(5 - (r.sleepScore || 4))}</span>
-          <span class="recipe-cover-time">${r.cookMinutes}分钟</span>
-        </div>
-        <div class="recipe-card-body">
-          <h3 class="recipe-title">${esc(r.title)}</h3>
-          <p class="recipe-sub">${esc(r.subtitle || r.source)}</p>
-          <div class="recipe-metrics">
-            <span>${r.servings}人份</span>
-            <span>蔬菜 ${r.veggieGrams || 0}g</span>
-            <span>蛋白 ${r.proteinGrams || 0}g</span>
-            <span>${r.calories || 360} kcal</span>
+  const visible = filtered.slice(0, recipeDisplayLimit);
+  const moreCount = filtered.length - visible.length;
+
+  $('#recipe-grid').innerHTML =
+    visible
+      .map(
+        (r) => `
+        <article class="recipe-card" data-open-recipe="${esc(r.id)}">
+          <div class="recipe-cover-wrap">
+            <img class="recipe-cover-img" src="${esc(r.image || '/assets/dish-tomato-tofu.jpg')}" alt="${esc(r.title)}" loading="lazy" />
+            <div class="recipe-cover-scrim"></div>
+            <span class="recipe-cover-badge">大睡 ${'★'.repeat(r.sleepScore || 4)}${'☆'.repeat(5 - (r.sleepScore || 4))}</span>
+            <span class="recipe-cover-time">${r.cookMinutes}分钟</span>
           </div>
-          <div class="tag-list">
-            ${(r.tags || [])
-              .map((t) => `<span class="tag-pill ${t === '大睡友好' || t === '大菜达标' ? 'good' : ''}">${esc(t)}</span>`)
-              .join('')}
+          <div class="recipe-card-body">
+            <h3 class="recipe-title">${esc(r.title)}</h3>
+            <p class="recipe-sub">${esc(r.subtitle || r.source)}</p>
+            <div class="recipe-metrics">
+              <span>${r.servings}人份</span>
+              <span>蔬菜 ${r.veggieGrams || 0}g</span>
+              <span>蛋白 ${r.proteinGrams || 0}g</span>
+              <span>${r.calories || 360} kcal</span>
+            </div>
+            <div class="tag-list">
+              ${(r.tags || [])
+                .map((t) => `<span class="tag-pill ${t === '大睡友好' || t === '大菜达标' ? 'good' : ''}">${esc(t)}</span>`)
+                .join('')}
+            </div>
           </div>
-        </div>
-      </article>`
-    )
-    .join('');
+        </article>`
+      )
+      .join('') +
+    (moreCount > 0
+      ? `<div style="grid-column:1/-1;text-align:center;padding:8px 0 18px;">
+           <button type="button" class="soft-btn" id="btn-load-more-recipes">展开更多菜谱（还有 ${moreCount} 道）</button>
+         </div>`
+      : '');
 }
 
 function renderWeekPlan() {
   const week = getWeekDates();
-  const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
+  const recipeMap = new Map(getAllRecipes().map((r) => [r.id, r]));
 
   $('#week-plan-grid').innerHTML = week
     .map((day, idx) => {
@@ -815,7 +859,7 @@ function renderWeekPlan() {
 }
 
 function renderGrocery() {
-  const data = buildGroceryList(state, getWeekDates().map((d) => d.key));
+  const data = buildGroceryList({ ...state, recipes: getAllRecipes() }, getWeekDates().map((d) => d.key));
   $('#grocery-summary').textContent = `本周共 ${data.totalToBuy} 项待买（已购 ${data.checkedCount} 项），已隐藏 ${data.pantryItems.length} 项家里常备。`;
   $('#pantry-hit-count').textContent = String(data.pantryItems.length);
 
@@ -870,15 +914,85 @@ function renderNutritionLedger(stats, calGoal) {
   $('#ledger-meal-count').textContent = `${meals.length} 顿已记录`;
   $('#ledger-goal-line').textContent = `目标 ${calGoal} kcal`;
 
+  // Full 16-nutrient dashboard (strictly distinguish unmeasured vs measured)
+  const nutGrid = $('#nutrient-full-grid');
+  const gapEl = $('#nutrient-gap-tip');
+  const covTag = $('#nutrient-coverage-tag');
+  if (nutGrid) {
+    const measuredDefs = [];
+    const warnings = [];
+    const deficits = [];
+
+    nutGrid.innerHTML = NUTRIENT_DRI.map((def) => {
+      const goal = def.key === 'proteinGrams' ? state.settings.proteinGoalG || def.goal : def.goal;
+      const val = stats.nutrients?.[def.key];
+      const hasVal = val !== null && val !== undefined;
+      if (hasVal) measuredDefs.push(def);
+
+      const pct = hasVal ? Math.round((val / goal) * 100) : 0;
+      const isOverLimit = hasVal && def.limit && pct > 100;
+      const isGood = hasVal && !def.limit && pct >= 70;
+
+      if (isOverLimit) warnings.push(`${def.label}已达 ${val}${def.unit}（超出建议上限）`);
+      if (hasVal && !def.limit && pct < 45 && meals.length > 0) {
+        deficits.push({ label: def.label, pct, foods: def.foods });
+      }
+
+      return `
+        <div class="nut-tile">
+          <div class="nut-tile-top">
+            <span>${esc(def.label)}</span>
+            <strong class="${!hasVal ? 'missing' : isOverLimit ? 'warn' : ''}">${hasVal ? `${val}/${goal}${def.unit}` : '未测到'}</strong>
+          </div>
+          <div class="nut-mini-bar">
+            <div class="nut-mini-fill ${isOverLimit ? 'warn' : isGood ? 'good' : ''}" style="width:${Math.min(100, pct)}%"></div>
+          </div>
+        </div>`;
+    }).join('');
+
+    if (covTag) {
+      covTag.textContent = measuredDefs.length ? `已测 ${measuredDefs.length}/16 项` : '拍饭后自动计算';
+    }
+
+    if (gapEl) {
+      const tips = [];
+      if (warnings.length) tips.push(`注意控制：${warnings.slice(0, 2).join('；')}。`);
+      if (deficits.length) {
+        const topGaps = deficits.sort((a, b) => a.pct - b.pct).slice(0, 2);
+        tips.push(
+          `今日偏缺：${topGaps.map((g) => `${g.label}（可补：${g.foods}）`).join('；')}。`
+        );
+      }
+      if (tips.length) {
+        gapEl.textContent = tips.join(' ');
+        gapEl.classList.remove('hidden');
+      } else {
+        gapEl.classList.add('hidden');
+      }
+    }
+  }
+
   const listEl = $('#meal-log-list');
   if (listEl) {
     if (!meals.length) {
-      listEl.innerHTML = `<p class="muted-sm" style="margin:2px 0;">今天还没拍过饭哦，点上面「拍一顿饭算卡路里」即可自动累计每日热量与蛋白。</p>`;
+      listEl.innerHTML = `<p class="muted-sm" style="margin:2px 0;">今天还没拍过饭哦，点上面「拍一顿饭算卡路里」即可自动累计每日热量与 16 项营养。</p>`;
     } else {
       listEl.innerHTML = meals
         .map((m) => {
           const t = m.loggedAt ? new Date(m.loggedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
           const itemStr = (m.items || []).map((i) => `${i.name} ${i.calories}kcal`).join(' · ');
+          const macroLine = m.caloriesOnly
+            ? `${t} · 信息缺失，本餐仅估算热量`
+            : [
+                t,
+                m.proteinGrams != null ? `蛋白 ${m.proteinGrams}g` : null,
+                m.carbsGrams != null ? `碳水 ${m.carbsGrams}g` : null,
+                m.fatGrams != null ? `脂肪 ${m.fatGrams}g` : null,
+                m.fiberGrams != null ? `纤维 ${m.fiberGrams}g` : null,
+                m.sodiumMg != null ? `钠 ${m.sodiumMg}mg` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ');
           return `
             <div class="meal-log-card">
               ${m.thumb ? `<img class="meal-log-thumb" src="${m.thumb}" alt="${esc(m.mealName)}" />` : ''}
@@ -887,7 +1001,7 @@ function renderNutritionLedger(stats, calGoal) {
                   <strong>[${esc(m.mealType || '餐')}] ${esc(m.mealName)}</strong>
                   <span class="meal-log-cal">${m.totalCalories} kcal</span>
                 </div>
-                <div class="meal-log-macros">${t} · 蛋白 ${m.proteinGrams}g · 碳水 ${m.carbsGrams}g · 脂肪 ${m.fatGrams}g · 菜 ${m.veggieGrams || 0}g</div>
+                <div class="meal-log-macros">${esc(macroLine)}</div>
                 ${itemStr ? `<div class="meal-log-items">${esc(itemStr)}</div>` : ''}
                 <button type="button" class="text-btn muted" data-del-meal="${esc(m.id)}" style="margin-top:4px;">删除记录</button>
               </div>
@@ -931,6 +1045,27 @@ function openSnapMealModal() {
 }
 
 function buildMealResultCardHtml(meal) {
+  const measuredEntries = NUTRIENT_DRI.filter(
+    (d) => meal[d.key] !== null && meal[d.key] !== undefined && !Number.isNaN(Number(meal[d.key]))
+  );
+  const coreMacros = [
+    { label: '蛋白质', val: meal.proteinGrams, unit: 'g' },
+    { label: '碳水', val: meal.carbsGrams, unit: 'g' },
+    { label: '脂肪', val: meal.fatGrams, unit: 'g' },
+    { label: '膳食纤维', val: meal.fiberGrams, unit: 'g' },
+  ].filter((x) => x.val !== null && x.val !== undefined);
+
+  const microHighlights = [
+    { label: '钠', val: meal.sodiumMg, unit: 'mg', warn: (meal.sodiumMg || 0) >= 850 },
+    { label: '糖', val: meal.sugarGrams, unit: 'g', warn: (meal.sugarGrams || 0) >= 15 },
+    { label: '钾', val: meal.potassiumMg, unit: 'mg', warn: false },
+    { label: '钙', val: meal.calciumMg, unit: 'mg', warn: false },
+    { label: '镁', val: meal.magnesiumMg, unit: 'mg', warn: false },
+    { label: '铁', val: meal.ironMg, unit: 'mg', warn: false },
+    { label: '维C', val: meal.vitaminCMg, unit: 'mg', warn: false },
+    { label: '维D', val: meal.vitaminDMcg, unit: 'μg', warn: false },
+  ].filter((x) => x.val !== null && x.val !== undefined);
+
   return `
     <div class="meal-result-card">
       ${meal.thumb ? `<img class="meal-result-cover" src="${meal.thumb}" alt="${esc(meal.mealName)}" />` : ''}
@@ -938,16 +1073,49 @@ function buildMealResultCardHtml(meal) {
         <div class="meal-result-header">
           <div>
             <strong style="font-size:0.98rem;">[${esc(meal.mealType)}] ${esc(meal.mealName)}</strong>
-            <div class="muted-sm" style="margin:2px 0 0;">大睡友好度 ${'★'.repeat(meal.sleepScore || 4)}${'☆'.repeat(5 - (meal.sleepScore || 4))}</div>
+            ${meal.giLevel ? `<span class="gi-badge ${meal.giLevel === '高GI' ? 'high' : ''}">${esc(meal.giLevel)}</span>` : ''}
+            ${
+              meal.sleepScore
+                ? `<div class="muted-sm" style="margin:2px 0 0;">大睡友好度 ${'★'.repeat(meal.sleepScore)}${'☆'.repeat(5 - meal.sleepScore)}</div>`
+                : ''
+            }
           </div>
           <span class="meal-result-kcal">${meal.totalCalories} kcal</span>
         </div>
-        <div class="meal-macro-grid">
-          <div class="meal-macro-pill"><strong>${meal.proteinGrams}g</strong><span>蛋白质</span></div>
-          <div class="meal-macro-pill"><strong>${meal.carbsGrams}g</strong><span>碳水</span></div>
-          <div class="meal-macro-pill"><strong>${meal.fatGrams}g</strong><span>脂肪</span></div>
-          <div class="meal-macro-pill"><strong>${meal.veggieGrams || 0}g</strong><span>蔬菜</span></div>
-        </div>
+
+        ${
+          meal.caloriesOnly || measuredEntries.length === 0
+            ? `<div class="calories-only-badge">信息缺失 · 严格不编造原则，本餐仅估算总热量</div>`
+            : `
+              ${
+                coreMacros.length
+                  ? `<div class="meal-macro-grid">
+                      ${coreMacros.map((x) => `<div class="meal-macro-pill"><strong>${x.val}${x.unit}</strong><span>${x.label}</span></div>`).join('')}
+                    </div>`
+                  : ''
+              }
+              ${
+                microHighlights.length
+                  ? `<div class="micro-chip-strip">
+                      ${microHighlights
+                        .map((x) => `<span class="micro-chip ${x.warn ? 'warn' : ''}">${x.label} ${x.val}${x.unit}</span>`)
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+              <details class="nutrient-details-fold">
+                <summary>展开全部 ${measuredEntries.length} 项实测营养明细（占日需 %DV）▾</summary>
+                <div class="meal-breakdown-list" style="margin-top:8px;">
+                  ${measuredEntries
+                    .map((d) => {
+                      const pct = Math.round((Number(meal[d.key]) / d.goal) * 100);
+                      return `<div class="meal-breakdown-row"><span>${esc(d.label)}</span><strong>${meal[d.key]}${d.unit}（${pct}%）</strong></div>`;
+                    })
+                    .join('')}
+                </div>
+              </details>`
+        }
+
         ${
           meal.items?.length
             ? `<div class="meal-breakdown-list">
@@ -962,8 +1130,8 @@ function buildMealResultCardHtml(meal) {
         }
         <p class="muted-sm" style="margin:0;">${esc(meal.comment)}</p>
         <div class="btn-row">
-          <button type="button" class="soft-btn sm" id="btn-inline-rhythm">查看今日总热量账本</button>
-          <button type="button" class="soft-btn sm" data-tab="walk">饭后出去走走 15分钟</button>
+          <button type="button" class="soft-btn sm" id="btn-inline-rhythm">今日 16 项全营养账本</button>
+          <button type="button" class="soft-btn sm" data-tab="walk">饭后出去走走</button>
         </div>
       </div>
     </div>`;
@@ -1076,22 +1244,30 @@ function updateWalkMetricsUI() {
   }
 }
 
+async function refreshWalkAirBanner(lat, lng) {
+  const air = await fetchLiveAirAndWeather(lat, lng);
+  if (air?.ok && air.pm25 != null) {
+    const tempPart = air.temp != null ? `${air.temp}°C · ` : '';
+    $('#walk-gps-text').textContent = `${tempPart}PM2.5 ${air.pm25}（${air.grade}）· ${air.advice}`;
+  }
+}
+
 function locateUserOnMap(showFeedback = true) {
   if (!navigator.geolocation) {
-    $('#walk-gps-text').textContent = '当前浏览器不支持 GPS 定位，可拖动地图或直达高德找附近公园';
+    refreshWalkAirBanner(31.2135, 121.4185);
     return;
   }
-  $('#walk-gps-text').textContent = '正在获取实时 GPS 位置…';
+  $('#walk-gps-text').textContent = '正在获取实时 GPS 与空气质量…';
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       const gcj = wgs84ToGcj02(pos.coords.latitude, pos.coords.longitude);
       walkMap?.setUserPosition(gcj.lat, gcj.lng, true);
-      $('#walk-gps-text').textContent = `GPS 已定位（精度 ±${Math.round(pos.coords.accuracy)}m）· 适合出门走走`;
-      if (showFeedback) showToast('已定位到你的当前位置');
+      refreshWalkAirBanner(pos.coords.latitude, pos.coords.longitude);
+      if (showFeedback) showToast('已定位并同步当地实时 PM2.5 与气温');
     },
     () => {
-      $('#walk-gps-text').textContent = '未开启定位权限，已展示预览地图（可直接点下方高德搜附近公园）';
-      if (showFeedback) showToast('请在手机设置允许定位权限，或点下方直接跳转高德找公园');
+      refreshWalkAirBanner(31.2135, 121.4185);
+      if (showFeedback) showToast('未获取 GPS 权限，已显示默认区域实时空气质量');
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
   );
@@ -1221,7 +1397,7 @@ function drawPoster() {
 }
 
 function openRecipeDetail(recipeId) {
-  const recipe = state.recipes.find((r) => r.id === recipeId);
+  const recipe = findRecipeById(recipeId);
   if (!recipe) return;
   activeDetailRecipeId = recipe.id;
   activeDetailServings = recipe.servings || 2;
@@ -1230,7 +1406,7 @@ function openRecipeDetail(recipeId) {
 }
 
 function renderRecipeDetailModal() {
-  const recipe = state.recipes.find((r) => r.id === activeDetailRecipeId);
+  const recipe = findRecipeById(activeDetailRecipeId);
   if (!recipe) return;
   const ratio = activeDetailServings / Math.max(1, recipe.servings || 2);
 
@@ -1649,7 +1825,14 @@ function bindEvents() {
     const filterChip = e.target.closest('[data-tag]');
     if (filterChip) {
       activeTag = filterChip.dataset.tag;
+      recipeDisplayLimit = 24;
       $$('[data-tag]').forEach((b) => b.classList.toggle('active', b === filterChip));
+      renderRecipes();
+      return;
+    }
+
+    if (e.target.id === 'btn-load-more-recipes') {
+      recipeDisplayLimit += 24;
       renderRecipes();
       return;
     }
@@ -1757,8 +1940,12 @@ function bindEvents() {
 
     if (e.target.id === 'btn-servings-minus') { activeDetailServings = Math.max(1, activeDetailServings - 1); renderRecipeDetailModal(); return; }
     if (e.target.id === 'btn-servings-plus') { activeDetailServings = Math.min(12, activeDetailServings + 1); renderRecipeDetailModal(); return; }
-    if (e.target.id === 'btn-start-cook') { const r = state.recipes.find((x) => x.id === activeDetailRecipeId); if (r) startCookMode(r); return; }
-    if (e.target.id === 'btn-detail-poster') { posterType = 'recipe'; posterRecipeId = activeDetailRecipeId; $('#modal-recipe').classList.add('hidden'); switchTab('studio'); return; }
+    if (e.target.id === 'btn-start-cook') { const r = findRecipeById(activeDetailRecipeId); if (r) startCookMode(r); return; }
+    if (e.target.id === 'btn-detail-poster') {
+      const r = findRecipeById(activeDetailRecipeId);
+      if (r && !state.recipes.some((x) => x.id === r.id)) { state.recipes.unshift(r); saveState(state); }
+      posterType = 'recipe'; posterRecipeId = activeDetailRecipeId; $('#modal-recipe').classList.add('hidden'); switchTab('studio'); return;
+    }
     if (e.target.id === 'btn-detail-to-dinner') {
       const todayKey = getTodayKey();
       state.mealPlan[todayKey] = { ...(state.mealPlan[todayKey] || {}), dinner: activeDetailRecipeId };
@@ -1781,7 +1968,7 @@ function bindEvents() {
 
     const rewriteBtn = e.target.closest('[data-rewrite-mode]');
     if (rewriteBtn) {
-      const recipe = state.recipes.find((x) => x.id === activeDetailRecipeId);
+      const recipe = findRecipeById(activeDetailRecipeId);
       if (!recipe) return;
       rewriteBtn.disabled = true;
       showToast('正在魔改菜谱…');
@@ -2169,6 +2356,16 @@ applyTheme();
 bindEvents();
 renderToday();
 refreshTakeoutAgentBar();
+
+// Warm-load 313 HowToCook Chinese recipes + 1,661 CFCT6 Chinese food nutrition records in background
+loadHowToCookCatalog().then((items) => {
+  if (Array.isArray(items) && items.length) {
+    openCatalogRecipes = items;
+    updateNavBadges();
+    if (activeTab === 'recipes') renderRecipes();
+  }
+});
+loadCnFoodDb();
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshTakeoutAgentBar();

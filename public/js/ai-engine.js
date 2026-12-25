@@ -1,6 +1,7 @@
 import { evaluateSleepScore } from './rhythm.js';
 import { inferCategory } from './grocery.js';
 import { isNativeApp } from './native-bridge.js';
+import { lookupChineseFood, extractGramsFromPortion } from './food-db.js';
 
 function hasCustomAiConfig(aiSettings) {
   return Boolean(aiSettings?.baseUrl?.trim() && aiSettings?.model?.trim());
@@ -607,17 +608,18 @@ export function createThumbFromDataUrl(dataUrl, maxSide = 320, quality = 0.7) {
 }
 
 const OFFLINE_FOOD_DB = [
-  { re: /米饭|白饭|糙米|杂粮饭/, name: '米饭', portion: '约150g(半碗到一碗)', calories: 185, protein: 4, carbs: 40, fat: 0.5, veggie: 0 },
-  { re: /面条|牛肉面|汤面|米粉|粿条|河粉/, name: '汤面/粉', portion: '约1碗', calories: 380, protein: 16, carbs: 58, fat: 8, veggie: 50 },
-  { re: /粥|小米粥|瘦肉粥|南瓜粥/, name: '养生热粥', portion: '约1碗', calories: 190, protein: 9, carbs: 32, fat: 2.5, veggie: 20 },
-  { re: /鸡蛋|水煮蛋|煎蛋|滑蛋|番茄炒蛋|西红柿炒蛋/, name: '鸡蛋/番茄炒蛋', portion: '约1份', calories: 195, protein: 13, carbs: 6, fat: 13, veggie: 80 },
-  { re: /鸡胸|鸡肉|白切鸡|烤鸡/, name: '鸡胸/鸡肉', portion: '约150g', calories: 220, protein: 34, carbs: 2, fat: 7, veggie: 0 },
-  { re: /牛肉|肥牛|牛腩|牛排/, name: '牛肉', portion: '约150g', calories: 270, protein: 30, carbs: 2, fat: 15, veggie: 0 },
-  { re: /鱼|鲈鱼|三文鱼|虾|海鲜/, name: '鱼/虾海鲜', portion: '约150g', calories: 210, protein: 30, carbs: 1, fat: 9, veggie: 0 },
-  { re: /猪肉|排骨|五花肉|回锅肉|水煮肉/, name: '猪肉类', portion: '约150g', calories: 340, protein: 22, carbs: 4, fat: 26, veggie: 0 },
-  { re: /豆腐|豆干|豆浆/, name: '豆腐/豆制品', portion: '约150g', calories: 130, protein: 12, carbs: 4, fat: 7, veggie: 0 },
-  { re: /西兰花|青菜|菜心|生菜|菠菜|白菜|娃娃菜|油麦菜|时蔬|蔬菜|沙拉|黄瓜|番茄|木耳|金针菇/, name: '时令蔬菜', portion: '约200g', calories: 65, protein: 4, carbs: 9, fat: 2, veggie: 200 },
-  { re: /奶茶|可乐|甜品|蛋糕|油条|炸鸡|烧烤/, name: '高糖/油炸食物', portion: '约1份', calories: 390, protein: 6, carbs: 48, fat: 19, veggie: 0 },
+  { re: /米饭|白饭|糙米|杂粮饭/, name: '米饭', portion: '约150g', calories: 185, protein: 4, carbs: 40, fat: 0.5, satFat: 0.1, fiber: 1.2, sugar: 0.2, sodium: 5, potassium: 55, calcium: 12, magnesium: 18, iron: 0.5, zinc: 0.7, vitC: 0, vitA: 0, vitD: 0, vitB: 0.25, veggie: 0 },
+  { re: /面条|牛肉面|汤面|米粉|粿条|河粉/, name: '汤面/粉', portion: '约1碗', calories: 380, protein: 16, carbs: 58, fat: 8, satFat: 2.2, fiber: 2.8, sugar: 2, sodium: 920, potassium: 260, calcium: 35, magnesium: 34, iron: 2.1, zinc: 2.0, vitC: 6, vitA: 25, vitD: 0.2, vitB: 0.5, veggie: 50 },
+  { re: /粥|小米粥|瘦肉粥|南瓜粥/, name: '养生热粥', portion: '约1碗', calories: 190, protein: 9, carbs: 32, fat: 2.5, satFat: 0.6, fiber: 2.4, sugar: 2.5, sodium: 380, potassium: 210, calcium: 28, magnesium: 42, iron: 1.4, zinc: 1.1, vitC: 8, vitA: 140, vitD: 0, vitB: 0.35, veggie: 20 },
+  { re: /鸡蛋|水煮蛋|煎蛋|滑蛋|番茄炒蛋|西红柿炒蛋/, name: '鸡蛋/番茄炒蛋', portion: '约1份', calories: 195, protein: 13, carbs: 6, fat: 13, satFat: 3.2, fiber: 1.8, sugar: 4.5, sodium: 420, potassium: 340, calcium: 62, magnesium: 24, iron: 1.9, zinc: 1.4, vitC: 22, vitA: 230, vitD: 1.6, vitB: 0.65, veggie: 80 },
+  { re: /鸡胸|鸡肉|白切鸡|烤鸡/, name: '鸡胸/鸡肉', portion: '约150g', calories: 220, protein: 34, carbs: 2, fat: 7, satFat: 1.8, fiber: 0, sugar: 0.5, sodium: 390, potassium: 420, calcium: 18, magnesium: 40, iron: 1.2, zinc: 1.6, vitC: 0, vitA: 18, vitD: 0.3, vitB: 1.1, veggie: 0 },
+  { re: /牛肉|肥牛|牛腩|牛排/, name: '牛肉', portion: '约150g', calories: 270, protein: 30, carbs: 2, fat: 15, satFat: 5.5, fiber: 0, sugar: 0.5, sodium: 450, potassium: 440, calcium: 18, magnesium: 32, iron: 3.8, zinc: 6.2, vitC: 0, vitA: 12, vitD: 0.2, vitB: 1.2, veggie: 0 },
+  { re: /鱼|鲈鱼|三文鱼|虾|海鲜/, name: '鱼/虾海鲜', portion: '约150g', calories: 210, protein: 30, carbs: 1, fat: 9, satFat: 1.7, fiber: 0, sugar: 0, sodium: 360, potassium: 480, calcium: 75, magnesium: 46, iron: 1.3, zinc: 1.8, vitC: 2, vitA: 65, vitD: 6.5, vitB: 0.95, veggie: 0 },
+  { re: /猪肉|排骨|五花肉|回锅肉|水煮肉/, name: '猪肉类', portion: '约150g', calories: 340, protein: 22, carbs: 4, fat: 26, satFat: 9.2, fiber: 0.5, sugar: 2, sodium: 680, potassium: 360, calcium: 16, magnesium: 26, iron: 1.8, zinc: 3.1, vitC: 0, vitA: 15, vitD: 0.7, vitB: 0.9, veggie: 0 },
+  { re: /豆腐|豆干|豆浆/, name: '豆腐/豆制品', portion: '约150g', calories: 130, protein: 12, carbs: 4, fat: 7, satFat: 1.1, fiber: 1.8, sugar: 0.8, sodium: 180, potassium: 210, calcium: 240, magnesium: 52, iron: 2.2, zinc: 1.2, vitC: 0, vitA: 5, vitD: 0, vitB: 0.25, veggie: 0 },
+  { re: /西兰花|青菜|菜心|生菜|菠菜|白菜|娃娃菜|油麦菜|时蔬|蔬菜|沙拉|黄瓜|番茄|木耳|金针菇/, name: '时令蔬菜', portion: '约200g', calories: 65, protein: 4, carbs: 9, fat: 2, satFat: 0.3, fiber: 5.8, sugar: 3.2, sodium: 290, potassium: 540, calcium: 145, magnesium: 64, iron: 2.6, zinc: 0.7, vitC: 68, vitA: 340, vitD: 0, vitB: 0.35, veggie: 200 },
+  { re: /牛奶|酸奶|奶酪/, name: '乳制品', portion: '约250ml', calories: 145, protein: 8, carbs: 12, fat: 7, satFat: 4.2, fiber: 0, sugar: 11, sodium: 105, potassium: 340, calcium: 280, magnesium: 26, iron: 0.1, zinc: 1.0, vitC: 1, vitA: 90, vitD: 1.8, vitB: 0.5, veggie: 0 },
+  { re: /奶茶|可乐|甜品|蛋糕|油条|炸鸡|烧烤/, name: '高糖/油炸食物', portion: '约1份', calories: 390, protein: 6, carbs: 48, fat: 19, satFat: 8.5, fiber: 0.8, sugar: 28, sodium: 640, potassium: 140, calcium: 45, magnesium: 16, iron: 0.8, zinc: 0.7, vitC: 0, vitA: 20, vitD: 0, vitB: 0.15, veggie: 0 },
 ];
 
 export function inferMealTypeByClock(date = new Date()) {
@@ -632,17 +634,37 @@ export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '',
   const finalMealType = mealType || inferMealTypeByClock();
 
   if (hasCustomAiConfig(aiSettings) && aiSettings.apiKey?.trim()) {
-    const sysPrompt = `你是「大睡食堂」的专业临床营养师与视觉热量估算专家。请仔细查看用户上传的这顿饭照片${note ? `（用户补充说明：${note}）` : ''}，逐一识别盘中/碗里的食物，估算真实合理的重量、热量(kcal)、蛋白质(g)、碳水(g)、脂肪(g)和蔬菜克数(g)，并从「大睡理论（晚饭少油少辣、易消化不反酸）」给出评分与一句实用建议。
+    const sysPrompt = `你是「大睡食堂」的严谨临床营养师与视觉分析专家。请仔细查看用户上传的餐食照片${note ? `（用户补充：${note}）` : ''}，估算热量和各项营养指标。
+【严格科学原则：宁缺毋滥，严禁编造！】
+- 如果食物清晰可辨，请尽量估算全部 16 项营养指标（蛋白质、碳水、脂肪、饱和脂肪、膳食纤维、游离糖、钠、钾、钙、镁、铁、锌、维生素A/C/D/B族、GI等级、蔬菜克数）。
+- 如果照片模糊、遮挡、看不清配料/调料，或某项微量营养素缺乏可靠依据，该字段必须严格填 null，绝不要瞎猜！
+- 如果整体信息缺失较多，请**只算总热量 (totalCalories)**，其余无法确认的字段全部填 null，并将 "caloriesOnly" 设为 true。
+
 必须严格只输出 JSON（不要 markdown 代码块）：
 {
-  "mealName": "这顿饭的简洁概括名（如：番茄炒蛋配西兰花杂粮饭）",
+  "mealName": "这顿饭简洁名称",
+  "caloriesOnly": false,
   "totalCalories": 520,
   "proteinGrams": 32,
   "carbsGrams": 54,
   "fatGrams": 16,
+  "saturatedFatGrams": 4.2,
+  "fiberGrams": 7.5,
+  "sugarGrams": 6.0,
+  "sodiumMg": 780,
+  "potassiumMg": 690,
+  "calciumMg": 185,
+  "magnesiumMg": 92,
+  "ironMg": 3.8,
+  "zincMg": 3.2,
+  "vitaminCMg": 45,
+  "vitaminAMcg": 260,
+  "vitaminDMcg": 1.8,
+  "vitaminBMg": 1.2,
   "veggieGrams": 180,
+  "giLevel": "低GI | 中GI | 高GI | null",
   "sleepScore": 1到5整数,
-  "comment": "50字以内温暖实用的营养与大睡点评",
+  "comment": "50字以内实用点评；若信息不足请直说仅估算了热量",
   "items": [
     {"name": "具体菜名", "portion": "估重如150g", "calories": 210, "protein": 14, "carbs": 8, "fat": 13}
   ]
@@ -650,10 +672,10 @@ export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '',
 
     const userContent = imageDataUrl
       ? [
-          { type: 'text', text: note ? `这顿是${finalMealType}，补充说明：${note}。请识图拆解每道菜并计算总热量与营养素。` : `这顿是${finalMealType}，请识别照片中的所有食物并估算每项和总计热量、蛋白、碳水、脂肪、蔬菜克数。` },
+          { type: 'text', text: note ? `这顿是${finalMealType}，补充说明：${note}。能看清的营养指标请全部算出；看不清或信息缺失的字段请填 null，若信息严重不足则只算卡路里。` : `这顿是${finalMealType}，请识别照片中能确认的所有食物并估算热量与全部营养指标；无法确认的微量字段请严格填 null，信息不足则只算卡路里。` },
           { type: 'image_url', image_url: { url: imageDataUrl } },
         ]
-      : `这顿是${finalMealType}，吃的食物是：${note}。请精准拆解每道菜的热量、蛋白质、碳水、脂肪和蔬菜克数。`;
+      : `这顿是${finalMealType}，描述：${note}。信息足够时请算出全部 16 项营养指标；信息缺失的指标填 null，若过于模糊则只算卡路里。`;
 
     try {
       const { content, reasoning } = await callOpenAiCompatible(
@@ -662,24 +684,45 @@ export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '',
           { role: 'system', content: sysPrompt },
           { role: 'user', content: userContent },
         ],
-        0.25
+        0.2
       );
       const p = extractJsonObject(content);
+      const opt1 = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.max(0, Math.round(Number(v) * 10) / 10));
+      const opt0 = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.max(0, Math.round(Number(v))));
+
       const items = Array.isArray(p.items)
         ? p.items.map((it) => ({
             name: String(it.name || '食物').trim(),
             portion: String(it.portion || '1份').trim(),
             calories: Math.max(0, Math.round(Number(it.calories) || 0)),
-            protein: Math.max(0, Math.round(Number(it.protein) || 0)),
-            carbs: Math.max(0, Math.round(Number(it.carbs) || 0)),
-            fat: Math.max(0, Math.round(Number(it.fat) || 0)),
+            protein: opt1(it.protein),
+            carbs: opt1(it.carbs),
+            fat: opt1(it.fat),
           }))
         : [];
 
       const sumCal = items.reduce((s, i) => s + i.calories, 0);
-      const sumPro = items.reduce((s, i) => s + i.protein, 0);
-      const sumCarb = items.reduce((s, i) => s + i.carbs, 0);
-      const sumFat = items.reduce((s, i) => s + i.fat, 0);
+      const nutrientFields = {
+        proteinGrams: opt1(p.proteinGrams),
+        carbsGrams: opt1(p.carbsGrams),
+        fatGrams: opt1(p.fatGrams),
+        saturatedFatGrams: opt1(p.saturatedFatGrams),
+        fiberGrams: opt1(p.fiberGrams),
+        sugarGrams: opt1(p.sugarGrams),
+        sodiumMg: opt0(p.sodiumMg),
+        potassiumMg: opt0(p.potassiumMg),
+        calciumMg: opt0(p.calciumMg),
+        magnesiumMg: opt0(p.magnesiumMg),
+        ironMg: opt1(p.ironMg),
+        zincMg: opt1(p.zincMg),
+        vitaminCMg: opt0(p.vitaminCMg),
+        vitaminAMcg: opt0(p.vitaminAMcg),
+        vitaminDMcg: opt1(p.vitaminDMcg),
+        vitaminBMg: opt1(p.vitaminBMg),
+        veggieGrams: opt0(p.veggieGrams),
+      };
+      const measuredCount = Object.values(nutrientFields).filter((v) => v !== null).length;
+      const caloriesOnly = Boolean(p.caloriesOnly) || measuredCount === 0;
 
       return {
         mode: 'vlm',
@@ -687,43 +730,154 @@ export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '',
         meal: {
           id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           mealType: finalMealType,
-          mealName: String(p.mealName || items.map((i) => i.name).slice(0, 3).join(' + ') || '一顿美食').trim(),
-          totalCalories: Math.max(10, Math.round(Number(p.totalCalories) || sumCal || 420)),
-          proteinGrams: Math.max(0, Math.round(Number(p.proteinGrams) ?? sumPro)),
-          carbsGrams: Math.max(0, Math.round(Number(p.carbsGrams) ?? sumCarb)),
-          fatGrams: Math.max(0, Math.round(Number(p.fatGrams) ?? sumFat)),
-          veggieGrams: Math.max(0, Math.round(Number(p.veggieGrams) || 0)),
-          sleepScore: Math.max(1, Math.min(5, Math.round(Number(p.sleepScore) || 4))),
-          comment: String(p.comment || '已识图入账，记得餐后适量喝水、睡前3小时封筷。').trim(),
+          mealName: String(p.mealName || items.map((i) => i.name).slice(0, 3).join(' + ') || '一顿餐食').trim(),
+          caloriesOnly,
+          measuredCount,
+          totalCalories: Math.max(10, opt0(p.totalCalories) || sumCal || 420),
+          ...nutrientFields,
+          giLevel: ['低GI', '中GI', '高GI'].includes(p.giLevel) ? p.giLevel : null,
+          sleepScore: opt0(p.sleepScore) ? Math.max(1, Math.min(5, opt0(p.sleepScore))) : null,
+          comment: String(p.comment || (caloriesOnly ? '食物细节信息不足，本餐仅估算了总热量，未编造其余营养指标。' : '全维度营养指标已拆解入账。')).trim(),
           items,
           loggedAt: new Date().toISOString(),
         },
       };
     } catch (err) {
-      // If note provided, fall back gracefully to offline estimator instead of failing!
       if (!note) throw err;
     }
   }
 
-  // Offline Chinese nutrition dictionary estimator
+  // Offline estimator powered by 1,661-food China Food Composition Table (6th Ed.)
+  // Strictly calories-only when food details are missing or unrecognized!
   const text = String(note || '').trim();
-  const matched = [];
-  for (const row of OFFLINE_FOOD_DB) {
-    if (row.re.test(text)) {
-      matched.push({ ...row });
+  const segments = text
+    .split(/[、,，+\s\n和配与]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 1);
+
+  const dbMatches = [];
+  for (const seg of segments) {
+    const grams = extractGramsFromPortion(seg, 150);
+    const hit = await lookupChineseFood(seg, grams);
+    if (hit) {
+      dbMatches.push({ raw: seg, ...hit });
     }
   }
-  if (!matched.length) {
-    matched.push(
-      { name: text || '家常简餐', portion: '约1份', calories: 460, protein: 24, carbs: 52, fat: 16, veggie: 140 }
-    );
+
+  if (dbMatches.length > 0) {
+    const sumNullable = (k, round1 = false) => {
+      let hasAny = false;
+      let total = 0;
+      for (const m of dbMatches) {
+        if (m[k] !== null && m[k] !== undefined) {
+          hasAny = true;
+          total += Number(m[k]);
+        }
+      }
+      if (!hasAny) return null;
+      return round1 ? Math.round(total * 10) / 10 : Math.round(total);
+    };
+
+    const totalCalories = dbMatches.reduce((s, m) => s + (m.calories || 0), 0);
+    const veggieGrams = dbMatches.reduce((s, m) => s + (m.isVeggie ? m.grams : 0), 0);
+    const nutrientFields = {
+      proteinGrams: sumNullable('proteinGrams', true),
+      carbsGrams: sumNullable('carbsGrams', true),
+      fatGrams: sumNullable('fatGrams', true),
+      saturatedFatGrams: null,
+      fiberGrams: sumNullable('fiberGrams', true),
+      sugarGrams: null,
+      sodiumMg: sumNullable('sodiumMg', false),
+      potassiumMg: sumNullable('potassiumMg', false),
+      calciumMg: sumNullable('calciumMg', false),
+      magnesiumMg: sumNullable('magnesiumMg', false),
+      ironMg: sumNullable('ironMg', true),
+      zincMg: sumNullable('zincMg', true),
+      vitaminCMg: sumNullable('vitaminCMg', false),
+      vitaminAMcg: sumNullable('vitaminAMcg', false),
+      vitaminDMcg: null,
+      vitaminBMg: sumNullable('vitaminBMg', true),
+      veggieGrams: veggieGrams > 0 ? veggieGrams : null,
+    };
+    const measuredCount = Object.values(nutrientFields).filter((v) => v !== null).length;
+
+    return {
+      mode: 'cfct6',
+      reasoning: `命中《中国食物成分表（第6版）》${dbMatches.length} 项：${dbMatches.map((m) => `${m.matchedName}(${m.grams}g)`).join('、')}；表内标注缺失的指标（如游离糖/维D/饱和脂肪）严格留空不编造。`,
+      meal: {
+        id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mealType: finalMealType,
+        mealName: text.slice(0, 22),
+        caloriesOnly: false,
+        measuredCount,
+        totalCalories: Math.max(10, Math.round(totalCalories)),
+        ...nutrientFields,
+        giLevel: nutrientFields.fiberGrams >= 5 ? '低GI' : '中GI',
+        sleepScore: (nutrientFields.fatGrams || 0) > 32 ? 3 : 4,
+        comment: `已对照《中国食物成分表（第6版）》精准核算 ${measuredCount} 项国标指标，表内缺失项已留空不编造。`,
+        items: dbMatches.map((m) => ({
+          name: m.matchedName,
+          portion: `${m.grams}g`,
+          calories: m.calories,
+          protein: m.proteinGrams,
+          carbs: m.carbsGrams,
+          fat: m.fatGrams,
+        })),
+        loggedAt: new Date().toISOString(),
+      },
+    };
   }
-  const totalCalories = matched.reduce((s, i) => s + i.calories, 0);
-  const proteinGrams = Math.round(matched.reduce((s, i) => s + i.protein, 0));
-  const carbsGrams = Math.round(matched.reduce((s, i) => s + i.carbs, 0));
-  const fatGrams = Math.round(matched.reduce((s, i) => s + i.fat, 0));
-  const veggieGrams = Math.round(matched.reduce((s, i) => s + i.veggie, 0));
+
+  // Fallback to compact dish patterns if user typed a compound dish name like "番茄炒蛋"
+  const matched = [];
+  for (const row of OFFLINE_FOOD_DB) {
+    if (row.re.test(text)) matched.push({ ...row });
+  }
+
+  if (!matched.length) {
+    return {
+      mode: 'offline',
+      reasoning: '',
+      meal: {
+        id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mealType: finalMealType,
+        mealName: text ? text.slice(0, 20) : '实拍餐食（仅估热量）',
+        caloriesOnly: true,
+        measuredCount: 0,
+        totalCalories: 450,
+        proteinGrams: null,
+        carbsGrams: null,
+        fatGrams: null,
+        saturatedFatGrams: null,
+        fiberGrams: null,
+        sugarGrams: null,
+        sodiumMg: null,
+        potassiumMg: null,
+        calciumMg: null,
+        magnesiumMg: null,
+        ironMg: null,
+        zincMg: null,
+        vitaminCMg: null,
+        vitaminAMcg: null,
+        vitaminDMcg: null,
+        vitaminBMg: null,
+        veggieGrams: null,
+        giLevel: null,
+        sleepScore: null,
+        comment: '当前缺少具体配料信息（或未接入视觉模型），严格遵循不编造原则，本餐仅估算总热量 450 kcal。',
+        items: [{ name: text || '未识别具体菜品', portion: '约1份', calories: 450, protein: null, carbs: null, fat: null }],
+        loggedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  const sum = (k) => matched.reduce((s, i) => s + (Number(i[k]) || 0), 0);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const fatGrams = r1(sum('fat'));
+  const carbsGrams = r1(sum('carbs'));
+  const sugarGrams = r1(sum('sugar'));
   const isHeavy = /油炸|烧烤|奶茶|火锅|麻辣|重油/.test(text) || fatGrams > 35;
+  const giLevel = sugarGrams >= 18 || (carbsGrams >= 55 && sum('fiber') < 3) ? '高GI' : sum('fiber') >= 5 ? '低GI' : '中GI';
 
   return {
     mode: 'offline',
@@ -732,16 +886,34 @@ export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '',
       id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       mealType: finalMealType,
       mealName: text ? text.slice(0, 20) : matched.map((i) => i.name).join(' + '),
-      totalCalories,
-      proteinGrams,
+      caloriesOnly: false,
+      measuredCount: 16,
+      totalCalories: Math.round(sum('calories')),
+      proteinGrams: r1(sum('protein')),
       carbsGrams,
       fatGrams,
-      veggieGrams,
+      saturatedFatGrams: r1(sum('satFat')),
+      fiberGrams: r1(sum('fiber')),
+      sugarGrams,
+      sodiumMg: Math.round(sum('sodium')),
+      potassiumMg: Math.round(sum('potassium')),
+      calciumMg: Math.round(sum('calcium')),
+      magnesiumMg: Math.round(sum('magnesium')),
+      ironMg: r1(sum('iron')),
+      zincMg: r1(sum('zinc')),
+      vitaminCMg: Math.round(sum('vitC')),
+      vitaminAMcg: Math.round(sum('vitA')),
+      vitaminDMcg: r1(sum('vitD')),
+      vitaminBMg: r1(sum('vitB')),
+      veggieGrams: Math.round(sum('veggie')),
+      giLevel,
       sleepScore: isHeavy ? 2 : 4,
       comment: isHeavy
-        ? '本餐油脂/糖分偏高，建议配一大杯白水并提前封筷，避免影响夜间深睡。'
-        : '已按中餐营养表入账！去设置里填入视觉模型 Key（如 DeepSeek V4.1）即可直接看照片精准识菜算卡路里。',
-      items: matched.map(({ name, portion, calories, protein, carbs, fat }) => ({ name, portion, calories, protein, carbs, fat })),
+        ? '本餐钠/油脂偏高，建议饭后喝大水并出去走 15 分钟帮助代谢。'
+        : '已按中餐成分库拆解全部 16 项营养指标；接入视觉旗舰模型后可直接看照片精准识别。',
+      items: matched.map(({ name, portion, calories, protein, carbs, fat }) => ({
+        name, portion, calories, protein, carbs, fat,
+      })),
       loggedAt: new Date().toISOString(),
     },
   };

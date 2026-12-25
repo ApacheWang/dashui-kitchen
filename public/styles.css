@@ -1137,6 +1137,89 @@ button { cursor: pointer; user-select: none; }
   color: var(--text-secondary);
 }
 
+.calories-only-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.gi-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  background: var(--veggie-soft);
+  color: var(--veggie);
+  margin-left: 6px;
+}
+.gi-badge.high { background: rgba(225, 65, 65, 0.12); color: #D13D3D; }
+
+.micro-chip-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.micro-chip {
+  font-size: 0.71rem;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.micro-chip.warn { background: rgba(225, 65, 65, 0.11); color: #D13D3D; }
+
+.nutrient-details-fold {
+  border-radius: 12px;
+  background: var(--bg);
+  padding: 8px 11px;
+  font-size: 0.76rem;
+}
+.nutrient-details-fold summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+
+.nutrient-gap-tip {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 0.77rem;
+  line-height: 1.48;
+  margin-bottom: 10px;
+}
+.nutrient-full-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.nut-tile {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nut-tile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.74rem;
+}
+.nut-tile-top span { color: var(--text-secondary); font-weight: 600; }
+.nut-tile-top strong { font-size: 0.76rem; }
+.nut-tile-top strong.missing { color: var(--text-muted); font-weight: 500; }
+.nut-tile-top strong.warn { color: #D13D3D; }
+.nut-mini-bar { height: 4px; border-radius: 99px; background: var(--bg-soft); overflow: hidden; }
+.nut-mini-fill { height: 100%; border-radius: 99px; background: var(--accent); }
+.nut-mini-fill.good { background: var(--veggie); }
+.nut-mini-fill.warn { background: #D13D3D; }
+
 /* WALK MAP PANEL ("出去走走" · Real Map Tiles + GPS) */
 .walk-panel {
   position: relative;

@@ -340,13 +340,16 @@
           </div>
 
           <div class="filter-row" id="recipe-tag-filters">
-            <button class="filter-chip active" data-tag="all">全部</button>
+            <button class="filter-chip active" data-tag="all">全部（321）</button>
             <button class="filter-chip" data-tag="大睡友好">大睡友好</button>
+            <button class="filter-chip" data-tag="素菜">素菜</button>
+            <button class="filter-chip" data-tag="荤菜">荤菜</button>
+            <button class="filter-chip" data-tag="水产">水产</button>
+            <button class="filter-chip" data-tag="汤粥">汤粥</button>
+            <button class="filter-chip" data-tag="主食">主食</button>
+            <button class="filter-chip" data-tag="早餐">早餐</button>
             <button class="filter-chip" data-tag="薄肌高蛋白">薄肌高蛋白</button>
-            <button class="filter-chip" data-tag="大菜达标">大菜达标</button>
             <button class="filter-chip" data-tag="15分钟快手">15分钟快手</button>
-            <button class="filter-chip" data-tag="省钱防浪费">省钱防浪费</button>
-            <button class="filter-chip" data-tag="空气炸锅">空气炸锅</button>
           </div>
 
           <div class="recipe-grid" id="recipe-grid"></div>
@@ -577,6 +580,16 @@
           <div class="sheet-bar-top"><span>薄肌蛋白</span><strong id="stat-protein-text">0 / 70 g</strong></div>
           <div class="progress-bar"><div class="progress-fill protein-fill" id="bar-protein"></div></div>
         </div>
+      </div>
+
+      <!-- Full 16-Nutrient Daily Dashboard (Apple Health Style) -->
+      <div class="ledger-section">
+        <div class="ledger-head">
+          <strong>今日全维度营养指标（16 项 · 缺信息不编造）</strong>
+          <span class="muted-sm" id="nutrient-coverage-tag">按中国 DRIs 参考值</span>
+        </div>
+        <div class="nutrient-gap-tip hidden" id="nutrient-gap-tip"></div>
+        <div class="nutrient-full-grid" id="nutrient-full-grid"></div>
       </div>
 
       <!-- Today Logged Meal Photos Timeline -->

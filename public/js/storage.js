@@ -150,6 +150,25 @@ export function ensureTodayLog(state) {
   return state.dailyLogs[today];
 }
 
+export const NUTRIENT_DRI = [
+  { key: 'proteinGrams', label: '蛋白质', unit: 'g', goal: 70, group: 'macro', limit: false, foods: '鸡蛋、鸡胸肉、鱼虾、豆腐' },
+  { key: 'carbsGrams', label: '碳水化合物', unit: 'g', goal: 200, group: 'macro', limit: false, foods: '杂粮饭、燕麦、红薯、玉米' },
+  { key: 'fatGrams', label: '脂肪', unit: 'g', goal: 55, group: 'macro', limit: true, foods: '橄榄油、坚果、深海鱼' },
+  { key: 'saturatedFatGrams', label: '饱和脂肪', unit: 'g', goal: 18, group: 'macro', limit: true, foods: '注意控制红肉肥肉与油炸' },
+  { key: 'fiberGrams', label: '膳食纤维', unit: 'g', goal: 25, group: 'macro', limit: false, foods: '西兰花、菌菇、绿叶菜、燕麦' },
+  { key: 'sugarGrams', label: '游离糖', unit: 'g', goal: 25, group: 'macro', limit: true, foods: '少喝含糖饮料与甜酱汁' },
+  { key: 'sodiumMg', label: '钠（隐形盐）', unit: 'mg', goal: 2000, group: 'mineral', limit: true, foods: '外食少喝汤、备注少盐少酱' },
+  { key: 'potassiumMg', label: '钾（抗水肿）', unit: 'mg', goal: 2000, group: 'mineral', limit: false, foods: '菠菜、香蕉、土豆、菌菇、海带' },
+  { key: 'calciumMg', label: '钙', unit: 'mg', goal: 800, group: 'mineral', limit: false, foods: '牛奶、无糖酸奶、老豆腐、小油菜' },
+  { key: 'magnesiumMg', label: '镁（助眠关键）', unit: 'mg', goal: 330, group: 'mineral', limit: false, foods: '深绿叶菜、南瓜子、黑豆、燕麦' },
+  { key: 'ironMg', label: '铁', unit: 'mg', goal: 15, group: 'mineral', limit: false, foods: '瘦牛肉、鸭血、黑木耳、菠菜' },
+  { key: 'zincMg', label: '锌', unit: 'mg', goal: 11, group: 'mineral', limit: false, foods: '贝类生蚝、牛肉、鸡蛋、坚果' },
+  { key: 'vitaminCMg', label: '维生素 C', unit: 'mg', goal: 100, group: 'vitamin', limit: false, foods: '彩椒、西兰花、猕猴桃、橙子' },
+  { key: 'vitaminAMcg', label: '维生素 A', unit: 'μg', goal: 750, group: 'vitamin', limit: false, foods: '胡萝卜、南瓜、蛋黄、深绿菜' },
+  { key: 'vitaminDMcg', label: '维生素 D', unit: 'μg', goal: 10, group: 'vitamin', limit: false, foods: '三文鱼、蛋黄 + 中午晒太阳 15分钟' },
+  { key: 'vitaminBMg', label: 'B 族维生素', unit: 'mg', goal: 4, group: 'vitamin', limit: false, foods: '瘦肉、全谷杂粮、鸡蛋、豆类' },
+];
+
 export function getRecent7DaysNutrition(state) {
   const days = [];
   const names = ['日', '一', '二', '三', '四', '五', '六'];

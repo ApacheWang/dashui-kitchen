@@ -295,6 +295,41 @@ export const MAP_WALK_PRESETS = [
   { id: 'market', label: '附近菜场 / 生鲜', keyword: '菜市场 盒马', desc: '散步顺路买今晚大菜' },
 ];
 
+export async function fetchLiveAirAndWeather(lat, lng) {
+  try {
+    const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lng}&current=pm2_5,us_aqi`;
+    const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m`;
+    const [aq, w] = await Promise.all([
+      fetch(aqUrl).then((r) => r.json()),
+      fetch(wUrl).then((r) => r.json()),
+    ]);
+    const pm25 = aq?.current?.pm2_5 != null ? Math.round(aq.current.pm2_5 * 10) / 10 : null;
+    const aqi = aq?.current?.us_aqi != null ? Math.round(aq.current.us_aqi) : null;
+    const temp = w?.current?.temperature_2m != null ? Math.round(w.current.temperature_2m * 10) / 10 : null;
+
+    let grade = '良';
+    let advice = '适合去附近公园或滨水步道走 15–20 分钟';
+    if (pm25 != null) {
+      if (pm25 <= 20) {
+        grade = '优';
+        advice = '空气很干净！非常适合出门大步走晒太阳';
+      } else if (pm25 <= 35) {
+        grade = '良';
+        advice = '空气良好，优先选附近树多水多的公园避开主干道';
+      } else if (pm25 <= 55) {
+        grade = '轻度敏感';
+        advice = '空气略沉，建议选绿化密集公园短走 15 分钟';
+      } else {
+        grade = '偏高';
+        advice = '今日 PM2.5 偏高，建议戴口罩或改室内拉伸';
+      }
+    }
+    return { ok: true, pm25, aqi, temp, grade, advice };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function openNearbyInMapApp(keyword, provider = 'amap') {
   const isMobile = /Android|iPhone|iPad|iPod|HarmonyOS/i.test(navigator.userAgent);
   const enc = encodeURIComponent(keyword);

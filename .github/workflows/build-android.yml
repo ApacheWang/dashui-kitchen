@@ -61,15 +61,15 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.0-apk
-          name: 大睡食堂 DaShui Kitchen v2.3.0 (拍照算卡路里 + 每日饮食照片账本 + 7天热量趋势)
+          tag_name: v2.4.0-apk
+          name: 大睡食堂 DaShui Kitchen v2.4.0 (321道中餐菜谱 + 1661种国标食物成分表 + 16项全营养 + 实时空气质量地图)
           body: |
-            🌙 **大睡食堂 · DaShui Kitchen v2.3.0 — 吃 · 喝 · 睡 · 走全闭环**
+            🌙 **大睡食堂 · DaShui Kitchen v2.4.0 — 电脑负责 Coding，手机负责更好的生活**
 
-            - 📸 **全新「拍饭算卡路里与营养」**：拍照/上传吃饭照片，由视觉大模型（原生实测支持 `deepseek-v4.1-flash` VLM！）逐道菜拆解 **热量(kcal) · 蛋白质 · 碳水 · 脂肪 · 蔬菜克数 · 大睡友好度**，统一汇总每日总热量与近 7 天热量柱状趋势。
-            - 🗺️ **全新「出去走走 · 散步地图」**：内置高德高清实景地图瓦片 + 手机真实 GPS 轨迹绘制 + 步数与消耗热量实时抵扣今日摄入 + 一键唤起高德/百度地图直达附近公园、绿道与菜场。
-            - ⚡ 美团外卖直达升级为 `meituanwaimai://` 极速搜索直达。
-            - 🔐 使用固定签名打包，直接覆盖升级保留你全部数据与无障碍权限！
+            - 📚 **菜谱库从 8 道扩充至 321 道精准克数中餐**：集成 Unlicense 开源宝库 **HowToCook（313 道精准克数素菜/荤菜/水产/汤粥/主食/早餐）** + 8 道实拍精选，支持瞬时搜索、分类筛选、人数换算、AI 魔改与防息屏做菜计时。
+            - 🧬 **内置 1,661 种《中国食物成分表标准版（第 6 版）》+ 拍照 16 项全营养拆解**：热量、蛋白、碳水、脂肪、饱和脂肪、纤维、糖、钠、钾、钙、镁、铁、锌、维A/C/D/B族、GI 等级；**严格不编造原则：信息缺失项留空，信息不足时只算卡路里**！
+            - 🌬️ **「走走」散步地图接入实时空气质量**：免费直连 Open-Meteo 实时显示当地气温 + PM2.5 + 出门散步建议。
+            - 🔐 固定签名打包，直接覆盖升级保留全部数据与权限！
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
