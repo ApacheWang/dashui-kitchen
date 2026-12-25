@@ -336,7 +336,7 @@ async function handleAgentDecide(req, res) {
 
   return sendJson(res, 200, {
     ok: true,
-    philosophy: '电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿（饮食、喝水、睡眠、节律）',
+    philosophy: '电脑端 Agent 负责 Coding，手机端 Agent 负责更好的生活（饮食、喝水、睡眠、节律）',
     rhythm: {
       bedtime: rhythm.bedtime,
       phase: rhythm.phase,

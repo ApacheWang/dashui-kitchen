@@ -61,14 +61,15 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-apk
-          name: 大睡食堂 DaShui Kitchen v2.2.0 (修复京东秒送循环 + 固定签名永不掉无障碍)
+          tag_name: v2.3.0-apk
+          name: 大睡食堂 DaShui Kitchen v2.3.0 (拍照算卡路里 + 每日饮食照片账本 + 7天热量趋势)
           body: |
-            🌙 **大睡食堂 · DaShui Kitchen v2.2.0**
+            🌙 **大睡食堂 · DaShui Kitchen v2.3.0 — 吃 · 喝 · 睡 · 走全闭环**
 
-            - 🛠️ **修复京东秒送/美团反复点击频道入口死循环**：增加频道已进入识别 + 通用搜索栏精准定位（支持定位搜索按钮同排左侧输入框，通吃美团/京东秒送/饿了么）。
-            - 🔐 **正式启用固定签名 Keystore**：从 v2.2.0 起所有后续版本均可直接覆盖升级，**无障碍权限、API Key 与本地数据永久保留**！
-            - ✨ 优化手机端输入框占位字单行显示。
+            - 📸 **全新「拍饭算卡路里与营养」**：拍照/上传吃饭照片，由视觉大模型（原生实测支持 `deepseek-v4.1-flash` VLM！）逐道菜拆解 **热量(kcal) · 蛋白质 · 碳水 · 脂肪 · 蔬菜克数 · 大睡友好度**，统一汇总每日总热量与近 7 天热量柱状趋势。
+            - 🗺️ **全新「出去走走 · 散步地图」**：内置高德高清实景地图瓦片 + 手机真实 GPS 轨迹绘制 + 步数与消耗热量实时抵扣今日摄入 + 一键唤起高德/百度地图直达附近公园、绿道与菜场。
+            - ⚡ 美团外卖直达升级为 `meituanwaimai://` 极速搜索直达。
+            - 🔐 使用固定签名打包，直接覆盖升级保留你全部数据与无障碍权限！
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

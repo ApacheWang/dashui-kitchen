@@ -7,6 +7,7 @@ import {
   getWeekDates,
   ensureTodayLog,
   computeSleepStreak,
+  getRecent7DaysNutrition,
   exportRecipesAsMarkdown,
   resetToDefaultState,
 } from './storage.js';
@@ -17,8 +18,19 @@ import {
   generateFridgeRecipe,
   rewriteRecipe,
   chatWithLongevityAgent,
+  compressImageFile,
+  createThumbFromDataUrl,
+  analyzeMealPhoto,
+  inferMealTypeByClock,
   REWRITE_MODES,
 } from './ai-engine.js';
+import {
+  WalkMapView,
+  wgs84ToGcj02,
+  haversineMeters,
+  MAP_WALK_PRESETS,
+  openNearbyInMapApp,
+} from './walk-map.js';
 import {
   DELIVERY_PLATFORMS,
   GROCERY_PLATFORMS,
@@ -73,6 +85,19 @@ let cookStepIndex = 0;
 let cookTimerIntervals = [];
 let wakeLock = null;
 
+// Snap Meal Photo state
+let snapMealImageFull = null;
+let snapMealType = inferMealTypeByClock();
+
+// Walk Map state ("出去走走")
+let walkMap = null;
+let walkActive = false;
+let walkWatchId = null;
+let walkTimerId = null;
+let walkStartTime = 0;
+let walkPoints = [];
+let walkLiveMeters = 0;
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -97,6 +122,7 @@ function hydrateIcons(root = document) {
     'btn-new-chat': ICONS.plus(20),
     'btn-voice-input': ICONS.mic(17),
     'btn-send-agent': ICONS.arrowUp(18),
+    'btn-map-locate': ICONS.locate(18),
   };
   for (const [id, markup] of Object.entries(mapById)) {
     const node = $(`#${id}`, root);
@@ -151,20 +177,42 @@ function getTodayStats() {
   const plan = state.mealPlan[todayKey] || {};
   const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
 
-  let mealVeggie = 0;
+  const loggedMeals = Array.isArray(log.meals) ? log.meals : [];
+  let mealCalories = 0;
   let mealProtein = 0;
-  for (const slot of ['lunch', 'dinner']) {
-    const r = recipeMap.get(plan[slot]);
-    if (r) {
-      mealVeggie += Math.round((r.veggieGrams || 0) / Math.max(1, r.servings || 1));
-      mealProtein += Math.round((r.proteinGrams || 0) / Math.max(1, r.servings || 1));
+  let mealCarbs = 0;
+  let mealFat = 0;
+  let mealVeggie = 0;
+
+  if (loggedMeals.length > 0) {
+    for (const m of loggedMeals) {
+      mealCalories += Number(m.totalCalories) || 0;
+      mealProtein += Number(m.proteinGrams) || 0;
+      mealCarbs += Number(m.carbsGrams) || 0;
+      mealFat += Number(m.fatGrams) || 0;
+      mealVeggie += Number(m.veggieGrams) || 0;
+    }
+  } else {
+    for (const slot of ['lunch', 'dinner']) {
+      const r = recipeMap.get(plan[slot]);
+      if (r) {
+        mealVeggie += Math.round((r.veggieGrams || 0) / Math.max(1, r.servings || 1));
+        mealProtein += Math.round((r.proteinGrams || 0) / Math.max(1, r.servings || 1));
+      }
     }
   }
 
   return {
+    caloriesKcal: Math.round(mealCalories),
+    walkKcal: Math.round(log.walkKcal || 0),
+    walkMeters: Math.round(log.walkMeters || 0),
+    walkMinutes: Math.round(log.walkMinutes || 0),
+    carbsG: Math.round(mealCarbs),
+    fatG: Math.round(mealFat),
     waterMl: log.waterMl || 0,
-    veggieG: mealVeggie + (log.extraVeggieG || 0),
-    proteinG: mealProtein + (log.extraProteinG || 0),
+    veggieG: Math.round(mealVeggie + (log.extraVeggieG || 0)),
+    proteinG: Math.round(mealProtein + (log.extraProteinG || 0)),
+    loggedMeals,
     dinnerDone: Boolean(log.dinnerDone),
     sleepReady: Boolean(log.sleepReady),
     todayLunch: recipeMap.get(plan.lunch) || null,
@@ -214,6 +262,7 @@ function closeDrawer() {
 
 const TAB_TITLES = {
   today: '大睡食堂',
+  walk: '出去走走 · 散步地图',
   recipes: '私房菜谱库',
   plan: '一周排菜',
   grocery: '智能买菜清单',
@@ -230,6 +279,7 @@ function switchTab(tab) {
   if (titleEl) titleEl.textContent = TAB_TITLES[tab] || '大睡食堂';
 
   if (tab === 'today') renderToday();
+  if (tab === 'walk') renderWalkTab();
   if (tab === 'recipes') renderRecipes();
   if (tab === 'plan') renderWeekPlan();
   if (tab === 'grocery') renderGrocery();
@@ -243,6 +293,12 @@ function updateNavBadges() {
   const g = buildGroceryList(state, weekKeys);
   const gc = $('#nav-grocery-count');
   if (gc) gc.textContent = String(Math.max(0, g.totalToBuy - g.checkedCount));
+  const wp = $('#nav-walk-pill');
+  const log = ensureTodayLog(state);
+  if (wp) {
+    const m = Math.round(log.walkMeters || 0);
+    wp.textContent = m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`;
+  }
 }
 
 function renderToday() {
@@ -250,16 +306,17 @@ function renderToday() {
   const stats = getTodayStats();
   const streak = computeSleepStreak(state);
 
+  const calGoal = state.settings.calorieGoalKcal || 1800;
   const waterGoal = state.settings.waterGoalMl || 2000;
   const veggieGoal = state.settings.veggieGoalG || 400;
   const proteinGoal = state.settings.proteinGoalG || 70;
 
-  $('#topbar-status-line').textContent = `${state.settings.bedtime} 大睡 · 大水 ${stats.waterMl}/${waterGoal}ml · 蔬菜 ${stats.veggieG}g`;
+  $('#topbar-status-line').textContent = `${stats.caloriesKcal}/${calGoal}kcal · 大水 ${stats.waterMl}ml · ${state.settings.bedtime}大睡`;
   $('#hero-headline').textContent = rhythm.headline;
 
+  $('#vital-calories').textContent = `${stats.caloriesKcal} kcal`;
   $('#vital-water').textContent = `${stats.waterMl}ml`;
   $('#vital-veggie').textContent = `${stats.veggieG}g`;
-  $('#vital-protein').textContent = `${stats.proteinG}g`;
   $('#vital-sleep').textContent = `${Math.max(1, streak)}天`;
   $('#vital-sleep-sub').textContent = stats.sleepReady ? '已大睡' : stats.dinnerDone ? '已封筷' : '去封筷';
 
@@ -275,12 +332,24 @@ function renderToday() {
     )
     .join('');
 
+  const netCal = Math.max(0, stats.caloriesKcal - stats.walkKcal);
+  $('#stat-calories-text').textContent = stats.walkKcal > 0
+    ? `${stats.caloriesKcal} - 散步${stats.walkKcal} = ${netCal} / ${calGoal} kcal`
+    : `${stats.caloriesKcal} / ${calGoal} kcal`;
+  $('#bar-calories').style.width = `${Math.min(100, Math.round((stats.caloriesKcal / calGoal) * 100))}%`;
+  $('#macro-protein-val').textContent = `${stats.proteinG}g`;
+  $('#macro-carbs-val').textContent = `${stats.carbsG}g`;
+  $('#macro-fat-val').textContent = `${stats.fatG}g`;
+  $('#macro-veggie-val').textContent = `${stats.veggieG}g`;
+
   $('#stat-water-text').textContent = `${stats.waterMl} / ${waterGoal} ml`;
   $('#bar-water').style.width = `${Math.min(100, Math.round((stats.waterMl / waterGoal) * 100))}%`;
   $('#stat-veggie-text').textContent = `${stats.veggieG} / ${veggieGoal} g`;
   $('#bar-veggie').style.width = `${Math.min(100, Math.round((stats.veggieG / veggieGoal) * 100))}%`;
   $('#stat-protein-text').textContent = `${stats.proteinG} / ${proteinGoal} g`;
   $('#bar-protein').style.width = `${Math.min(100, Math.round((stats.proteinG / proteinGoal) * 100))}%`;
+
+  renderNutritionLedger(stats, calGoal);
 
   $('#btn-checkin-dinner').textContent = stats.dinnerDone ? '今日已封筷 ✓' : '已放下筷子';
   $('#btn-checkin-sleep').textContent = stats.sleepReady ? '已进入大睡 ✓' : '准备断电大睡';
@@ -796,6 +865,318 @@ function renderGrocery() {
   updateNavBadges();
 }
 
+function renderNutritionLedger(stats, calGoal) {
+  const meals = stats.loggedMeals || [];
+  $('#ledger-meal-count').textContent = `${meals.length} 顿已记录`;
+  $('#ledger-goal-line').textContent = `目标 ${calGoal} kcal`;
+
+  const listEl = $('#meal-log-list');
+  if (listEl) {
+    if (!meals.length) {
+      listEl.innerHTML = `<p class="muted-sm" style="margin:2px 0;">今天还没拍过饭哦，点上面「拍一顿饭算卡路里」即可自动累计每日热量与蛋白。</p>`;
+    } else {
+      listEl.innerHTML = meals
+        .map((m) => {
+          const t = m.loggedAt ? new Date(m.loggedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+          const itemStr = (m.items || []).map((i) => `${i.name} ${i.calories}kcal`).join(' · ');
+          return `
+            <div class="meal-log-card">
+              ${m.thumb ? `<img class="meal-log-thumb" src="${m.thumb}" alt="${esc(m.mealName)}" />` : ''}
+              <div class="meal-log-body">
+                <div class="meal-log-top">
+                  <strong>[${esc(m.mealType || '餐')}] ${esc(m.mealName)}</strong>
+                  <span class="meal-log-cal">${m.totalCalories} kcal</span>
+                </div>
+                <div class="meal-log-macros">${t} · 蛋白 ${m.proteinGrams}g · 碳水 ${m.carbsGrams}g · 脂肪 ${m.fatGrams}g · 菜 ${m.veggieGrams || 0}g</div>
+                ${itemStr ? `<div class="meal-log-items">${esc(itemStr)}</div>` : ''}
+                <button type="button" class="text-btn muted" data-del-meal="${esc(m.id)}" style="margin-top:4px;">删除记录</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
+  }
+
+  const chartEl = $('#week-cal-chart');
+  if (chartEl) {
+    const days = getRecent7DaysNutrition(state);
+    const maxCal = Math.max(calGoal, ...days.map((d) => d.calories), 500);
+    chartEl.innerHTML = days
+      .map((d) => {
+        const pct = d.calories > 0 ? Math.max(8, Math.round((d.calories / maxCal) * 100)) : 0;
+        const over = d.calories > calGoal;
+        return `
+          <div class="wcal-col">
+            <span class="wcal-val">${d.calories || ''}</span>
+            <div class="wcal-bar-wrap"><div class="wcal-bar ${over ? 'over' : ''}" style="height:${pct}%"></div></div>
+            <span class="wcal-day">${esc(d.label)}</span>
+          </div>`;
+      })
+      .join('');
+  }
+}
+
+function openSnapMealModal() {
+  snapMealImageFull = null;
+  snapMealType = inferMealTypeByClock();
+  $('#snap-error').classList.add('hidden');
+  $('#snap-meal-note').value = '';
+  $('#snap-meal-file').value = '';
+  $('#snap-meal-preview').classList.add('hidden');
+  $('#snap-upload-empty').classList.remove('hidden');
+  $$('#snap-meal-type-seg [data-meal-type]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.mealType === snapMealType)
+  );
+  $('#modal-snap-meal').classList.remove('hidden');
+}
+
+function buildMealResultCardHtml(meal) {
+  return `
+    <div class="meal-result-card">
+      ${meal.thumb ? `<img class="meal-result-cover" src="${meal.thumb}" alt="${esc(meal.mealName)}" />` : ''}
+      <div class="meal-result-inner">
+        <div class="meal-result-header">
+          <div>
+            <strong style="font-size:0.98rem;">[${esc(meal.mealType)}] ${esc(meal.mealName)}</strong>
+            <div class="muted-sm" style="margin:2px 0 0;">大睡友好度 ${'★'.repeat(meal.sleepScore || 4)}${'☆'.repeat(5 - (meal.sleepScore || 4))}</div>
+          </div>
+          <span class="meal-result-kcal">${meal.totalCalories} kcal</span>
+        </div>
+        <div class="meal-macro-grid">
+          <div class="meal-macro-pill"><strong>${meal.proteinGrams}g</strong><span>蛋白质</span></div>
+          <div class="meal-macro-pill"><strong>${meal.carbsGrams}g</strong><span>碳水</span></div>
+          <div class="meal-macro-pill"><strong>${meal.fatGrams}g</strong><span>脂肪</span></div>
+          <div class="meal-macro-pill"><strong>${meal.veggieGrams || 0}g</strong><span>蔬菜</span></div>
+        </div>
+        ${
+          meal.items?.length
+            ? `<div class="meal-breakdown-list">
+                ${meal.items
+                  .map(
+                    (it) =>
+                      `<div class="meal-breakdown-row"><span>${esc(it.name)}（${esc(it.portion)}）</span><strong>${it.calories} kcal</strong></div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        <p class="muted-sm" style="margin:0;">${esc(meal.comment)}</p>
+        <div class="btn-row">
+          <button type="button" class="soft-btn sm" id="btn-inline-rhythm">查看今日总热量账本</button>
+          <button type="button" class="soft-btn sm" data-tab="walk">饭后出去走走 15分钟</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function handleSubmitSnapMeal() {
+  const errEl = $('#snap-error');
+  const submitBtn = $('#btn-submit-snap-meal');
+  const note = $('#snap-meal-note').value.trim();
+  errEl.classList.add('hidden');
+
+  if (!snapMealImageFull && !note) {
+    errEl.textContent = '请先拍一张吃饭的照片，或直接输入这顿吃了什么';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = '正在识图计算卡路里…';
+  setPetMood('busy', '正在看你的饭盘估算热量和三大营养素…');
+
+  try {
+    const res = await analyzeMealPhoto({
+      imageDataUrl: snapMealImageFull,
+      note,
+      mealType: snapMealType,
+      aiSettings: state.settings.ai,
+    });
+    const thumb = snapMealImageFull ? await createThumbFromDataUrl(snapMealImageFull, 360, 0.72) : '';
+    const savedMeal = { ...res.meal, thumb };
+
+    const log = ensureTodayLog(state);
+    log.meals.unshift(savedMeal);
+    saveState(state);
+
+    $('#modal-snap-meal').classList.add('hidden');
+    const updatedStats = getTodayStats();
+    const calGoal = state.settings.calorieGoalKcal || 1800;
+
+    chatMessages.push({
+      role: 'user',
+      text: `记录${savedMeal.mealType}：${note || savedMeal.mealName}${snapMealImageFull ? '（已附实拍照片）' : ''}`,
+    });
+    chatMessages.push({
+      role: 'agent',
+      traceSummary: `${res.mode === 'vlm' ? 'AI 视觉识别完成' : '营养词典估算完成'} · 本餐 ${savedMeal.totalCalories} kcal · 今日累计 ${updatedStats.caloriesKcal}/${calGoal} kcal`,
+      traceDetail: res.reasoning || `逐项拆解 ${savedMeal.items?.length || 1} 项食物并自动汇总到今日热量与营养账本。`,
+      text: `已记入今日饮食账本！这顿约 ${savedMeal.totalCalories} kcal（今日总计 ${updatedStats.caloriesKcal} / ${calGoal} kcal），${savedMeal.comment}`,
+      html: buildMealResultCardHtml(savedMeal),
+    });
+
+    setPetMood('happy', `已记入 ${savedMeal.totalCalories}kcal，今日共 ${updatedStats.caloriesKcal}kcal`);
+    switchTab('today');
+    showToast(`已记入本餐 ${savedMeal.totalCalories} kcal`);
+  } catch (err) {
+    errEl.textContent = `识别失败：${err.message || '请补充菜名文字或检查模型配置'}`;
+    errEl.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = '开始识别并记入今日';
+  }
+}
+
+// --- Walk Map ("出去走走" · 大溜理论) ---
+function renderWalkTab() {
+  const canvas = $('#walk-map-canvas');
+  if (canvas && !walkMap) {
+    walkMap = new WalkMapView(canvas);
+    window.addEventListener('resize', () => walkMap?.resize());
+  }
+  requestAnimationFrame(() => walkMap?.resize());
+
+  const chipsEl = $('#walk-nearby-chips');
+  if (chipsEl && !chipsEl.children.length) {
+    chipsEl.innerHTML = MAP_WALK_PRESETS.map(
+      (p) =>
+        `<button type="button" class="soft-btn sm" data-map-nearby="${esc(p.keyword)}">${esc(p.label)} ↗</button>`
+    ).join('');
+  }
+
+  updateWalkMetricsUI();
+  if (!walkMap?.userPos) {
+    locateUserOnMap(false);
+  }
+}
+
+function updateWalkMetricsUI() {
+  const log = ensureTodayLog(state);
+  const todayTotal = Math.round((log.walkMeters || 0) + (walkActive ? walkLiveMeters : 0));
+  const distStr = walkLiveMeters >= 1000 ? `${(walkLiveMeters / 1000).toFixed(2)} km` : `${Math.round(walkLiveMeters)} m`;
+  const todayStr = todayTotal >= 1000 ? `${(todayTotal / 1000).toFixed(2)} km` : `${todayTotal} m`;
+  const elapsedSec = walkActive ? Math.floor((Date.now() - walkStartTime) / 1000) : 0;
+  const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+  const ss = String(elapsedSec % 60).padStart(2, '0');
+  const liveKcal = Math.round(walkLiveMeters * 0.058 + (elapsedSec / 60) * 1.6);
+
+  const dEl = $('#walk-live-dist');
+  if (dEl) dEl.textContent = distStr;
+  const tEl = $('#walk-live-time');
+  if (tEl) tEl.textContent = `${mm}:${ss}`;
+  const kEl = $('#walk-live-kcal');
+  if (kEl) kEl.textContent = `${liveKcal} kcal`;
+  const tdEl = $('#walk-today-total');
+  if (tdEl) tdEl.textContent = todayStr;
+
+  const btn = $('#btn-walk-toggle');
+  if (btn) {
+    btn.classList.toggle('walking', walkActive);
+    btn.textContent = walkActive ? '结束本次散步并保存消耗' : '开始饭后散步（15分钟控糖助眠）';
+  }
+}
+
+function locateUserOnMap(showFeedback = true) {
+  if (!navigator.geolocation) {
+    $('#walk-gps-text').textContent = '当前浏览器不支持 GPS 定位，可拖动地图或直达高德找附近公园';
+    return;
+  }
+  $('#walk-gps-text').textContent = '正在获取实时 GPS 位置…';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const gcj = wgs84ToGcj02(pos.coords.latitude, pos.coords.longitude);
+      walkMap?.setUserPosition(gcj.lat, gcj.lng, true);
+      $('#walk-gps-text').textContent = `GPS 已定位（精度 ±${Math.round(pos.coords.accuracy)}m）· 适合出门走走`;
+      if (showFeedback) showToast('已定位到你的当前位置');
+    },
+    () => {
+      $('#walk-gps-text').textContent = '未开启定位权限，已展示预览地图（可直接点下方高德搜附近公园）';
+      if (showFeedback) showToast('请在手机设置允许定位权限，或点下方直接跳转高德找公园');
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+  );
+}
+
+function toggleWalkSession() {
+  hapticTap('Medium');
+  if (!walkActive) {
+    walkActive = true;
+    walkStartTime = Date.now();
+    walkPoints = [];
+    walkLiveMeters = 0;
+    walkMap?.setPath([]);
+    $('#walk-gps-text').textContent = '散步追踪中 · 走出门晒晒太阳、放松大脑';
+
+    if (navigator.geolocation) {
+      walkWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const gcj = wgs84ToGcj02(pos.coords.latitude, pos.coords.longitude);
+          if (walkPoints.length) {
+            const prev = walkPoints[walkPoints.length - 1];
+            const d = haversineMeters(prev.lat, prev.lng, gcj.lat, gcj.lng);
+            if (d >= 3 && d < 120) {
+              walkLiveMeters += d;
+              walkPoints.push(gcj);
+            }
+          } else {
+            walkPoints.push(gcj);
+          }
+          walkMap?.setUserPosition(gcj.lat, gcj.lng, true);
+          walkMap?.setPath(walkPoints);
+          updateWalkMetricsUI();
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+      );
+    }
+
+    walkTimerId = setInterval(updateWalkMetricsUI, 1000);
+    updateWalkMetricsUI();
+    showToast('开始记录本次散步轨迹');
+    return;
+  }
+
+  // Stop & Save walk
+  walkActive = false;
+  if (walkWatchId != null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(walkWatchId);
+    walkWatchId = null;
+  }
+  clearInterval(walkTimerId);
+
+  const mins = Math.max(1, Math.round((Date.now() - walkStartTime) / 60000));
+  const meters = Math.round(walkLiveMeters || mins * 70);
+  const kcal = Math.max(15, Math.round(meters * 0.058 + mins * 1.4));
+
+  const log = ensureTodayLog(state);
+  log.walkMeters = (log.walkMeters || 0) + meters;
+  log.walkMinutes = (log.walkMinutes || 0) + mins;
+  log.walkKcal = (log.walkKcal || 0) + kcal;
+  log.walks.unshift({ id: `w-${Date.now()}`, meters, mins, kcal, at: new Date().toISOString() });
+  saveState(state);
+
+  $('#walk-gps-text').textContent = `本次散步完成：${meters}m · ${mins}分钟 · 消耗约 ${kcal} kcal`;
+  updateWalkMetricsUI();
+  updateNavBadges();
+  setPetMood('happy', `散步 ${mins} 分钟消耗 ${kcal}kcal，今晚一定更好睡！`);
+  showToast(`已保存本次散步：${meters}m，消耗 ${kcal} kcal`);
+}
+
+function logQuickWalk15() {
+  hapticTap('Light');
+  const log = ensureTodayLog(state);
+  log.walkMeters = (log.walkMeters || 0) + 1200;
+  log.walkMinutes = (log.walkMinutes || 0) + 15;
+  log.walkKcal = (log.walkKcal || 0) + 85;
+  log.walks.unshift({ id: `w-${Date.now()}`, meters: 1200, mins: 15, kcal: 85, at: new Date().toISOString() });
+  saveState(state);
+  updateWalkMetricsUI();
+  updateNavBadges();
+  renderToday();
+  setPetMood('happy', '饭后散步 15 分钟已记入，血糖更稳、睡眠更深');
+  showToast('已记入 15 分钟散步（1.2km · 消耗 85 kcal）');
+}
+
 function renderStudio() {
   $('#ai-base-url').value = state.settings.ai?.baseUrl || '';
   $('#ai-model').value = state.settings.ai?.model || 'deepseek-chat';
@@ -805,6 +1186,7 @@ function renderStudio() {
   $('#goal-nickname').value = state.settings.nickname || '大睡理论践行者';
   $('#goal-bedtime').value = state.settings.bedtime || '23:00';
   $('#goal-gap').value = state.settings.dinnerGapHours || 3;
+  $('#goal-calories').value = state.settings.calorieGoalKcal || 1800;
   $('#goal-water').value = state.settings.waterGoalMl || 2000;
   $('#goal-veggie').value = state.settings.veggieGoalG || 400;
   $('#goal-protein').value = state.settings.proteinGoalG || 70;
@@ -1328,6 +1710,39 @@ function bindEvents() {
       return;
     }
 
+    // Delete logged meal photo record
+    const delMealBtn = e.target.closest('[data-del-meal]');
+    if (delMealBtn) {
+      const log = ensureTodayLog(state);
+      log.meals = (log.meals || []).filter((m) => m.id !== delMealBtn.dataset.delMeal);
+      saveState(state);
+      renderToday();
+      showToast('已删除该条饮食记录');
+      return;
+    }
+
+    // Snap Meal modal controls
+    const mealTypeBtn = e.target.closest('[data-meal-type]');
+    if (mealTypeBtn) {
+      snapMealType = mealTypeBtn.dataset.mealType;
+      $$('#snap-meal-type-seg [data-meal-type]').forEach((b) => b.classList.toggle('active', b === mealTypeBtn));
+      return;
+    }
+    const snapSampleBtn = e.target.closest('[data-snap-sample]');
+    if (snapSampleBtn) {
+      $('#snap-meal-note').value = snapSampleBtn.dataset.snapSample;
+      return;
+    }
+
+    // Nearby map launch chips
+    const nearbyBtn = e.target.closest('[data-map-nearby]');
+    if (nearbyBtn) {
+      hapticTap('Light');
+      openNearbyInMapApp(nearbyBtn.dataset.mapNearby, 'amap');
+      showToast(`正在打开高德地图搜索「${nearbyBtn.dataset.mapNearby}」…`);
+      return;
+    }
+
     const sampleBtn = e.target.closest('[data-sample]');
     if (sampleBtn) {
       const s = SAMPLE_IMPORT_TEXTS[sampleBtn.dataset.sample];
@@ -1495,6 +1910,36 @@ function bindEvents() {
     handleAgentMessage(val || '帮我推荐今晚吃什么（大睡友好）');
   });
 
+  $('#btn-composer-snap').addEventListener('click', openSnapMealModal);
+  $('#btn-starter-snap-meal').addEventListener('click', openSnapMealModal);
+  $('#btn-sheet-snap-meal').addEventListener('click', () => {
+    $('#modal-rhythm').classList.add('hidden');
+    openSnapMealModal();
+  });
+  $('#btn-vital-calories').addEventListener('click', () => $('#modal-rhythm').classList.remove('hidden'));
+  $('#btn-submit-snap-meal').addEventListener('click', handleSubmitSnapMeal);
+
+  $('#snap-meal-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      snapMealImageFull = await compressImageFile(file, 960, 0.78);
+      const preview = $('#snap-meal-preview');
+      preview.src = snapMealImageFull;
+      preview.classList.remove('hidden');
+      $('#snap-upload-empty').classList.add('hidden');
+    } catch (err) {
+      showToast(err.message || '图片处理失败');
+    }
+  });
+
+  // Walk map controls
+  $('#btn-map-locate').addEventListener('click', () => locateUserOnMap(true));
+  $('#btn-map-zoom-in').addEventListener('click', () => walkMap?.zoomBy(1));
+  $('#btn-map-zoom-out').addEventListener('click', () => walkMap?.zoomBy(-1));
+  $('#btn-walk-toggle').addEventListener('click', toggleWalkSession);
+  $('#btn-walk-quick-15').addEventListener('click', logQuickWalk15);
+
   $('#btn-composer-import').addEventListener('click', () => openImportModal('text'));
   $('#btn-voice-input').addEventListener('click', startVoiceDictation);
 
@@ -1637,10 +2082,14 @@ function bindEvents() {
   });
   $('#btn-fill-volc').addEventListener('click', () => {
     $('#ai-base-url').value = 'https://ark.cn-beijing.volces.com/api/coding/v3';
-    $('#ai-model').value = 'deepseek-v4.1-flash';
-    showToast('已填入火山方舟 DeepSeek V4.1 模板，补上 API Key 保存即可');
+    $('#ai-model').value = 'deepseek-v4-pro';
+    showToast('已填入火山方舟 DeepSeek V4 Pro (671B) 旗舰模板');
   });
-  $('#btn-fill-deepseek').addEventListener('click', () => { $('#ai-base-url').value = 'https://api.deepseek.com/v1'; $('#ai-model').value = 'deepseek-chat'; showToast('已填入 DeepSeek 模板'); });
+  $('#btn-fill-deepseek').addEventListener('click', () => {
+    $('#ai-base-url').value = 'https://generativelanguage.googleapis.com/v1beta/openai';
+    $('#ai-model').value = 'gemini-2.5-pro';
+    showToast('已填入 Google Gemini 2.5 Pro 旗舰模板（兼容 OpenAI 格式）');
+  });
   $('#btn-fill-ollama').addEventListener('click', () => { $('#ai-base-url').value = 'http://127.0.0.1:11434/v1'; $('#ai-model').value = 'qwen2.5:7b'; $('#ai-api-key').value = 'ollama'; showToast('已填入本地 Ollama 模板'); });
 
   $('#goals-form').addEventListener('submit', (e) => {
@@ -1648,12 +2097,14 @@ function bindEvents() {
     state.settings.nickname = $('#goal-nickname').value.trim() || '大睡理论践行者';
     state.settings.bedtime = $('#goal-bedtime').value || '23:00';
     state.settings.dinnerGapHours = Math.max(2, Math.min(5, Number($('#goal-gap').value) || 3));
+    state.settings.calorieGoalKcal = Math.max(1000, Number($('#goal-calories').value) || 1800);
     state.settings.waterGoalMl = Math.max(1000, Number($('#goal-water').value) || 2000);
     state.settings.veggieGoalG = Math.max(150, Number($('#goal-veggie').value) || 400);
     state.settings.proteinGoalG = Math.max(30, Number($('#goal-protein').value) || 70);
     saveState(state);
+    renderToday();
     drawPoster();
-    showToast('个人作息与目标已保存');
+    showToast('个人作息与营养目标已保存');
   });
 
   $('#btn-export-md').addEventListener('click', () => {

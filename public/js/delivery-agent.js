@@ -5,7 +5,7 @@ export const DELIVERY_PLATFORMS = [
     badge: '美',
     color: '#FFB000',
     textColor: '#241D18',
-    scheme: (q) => `imeituan://www.meituan.com/search?q=${encodeURIComponent(q)}`,
+    scheme: (q) => `meituanwaimai://waimai.meituan.com/search?query=${encodeURIComponent(q)}`,
     webUrl: (q) => `https://h5.waimai.meituan.com/waimai/mindex/search?keyword=${encodeURIComponent(q)}`,
   },
   {

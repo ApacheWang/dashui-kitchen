@@ -167,7 +167,7 @@ export async function sharePosterCanvas(canvas, filename, title = '我的大睡�
       });
       await Share.share({
         title,
-        text: '电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿 — 来自开源「大睡食堂」🌙',
+        text: '电脑端 Agent 负责 Coding，手机端 Agent 负责更好的生活 — 来自开源「大睡食堂」🌙',
         url: saved.uri,
         dialogTitle: '分享到小红书 / 微信',
       });

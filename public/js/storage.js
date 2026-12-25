@@ -33,9 +33,12 @@ function createDefaultState() {
     settings: {
       bedtime: '23:00',
       dinnerGapHours: 3,
+      calorieGoalKcal: 1800,
       waterGoalMl: 2000,
       veggieGoalG: 400,
       proteinGoalG: 70,
+      carbsGoalG: 200,
+      fatGoalG: 55,
       theme: 'auto', // 'light' | 'dark' | 'auto'
       accent: 'mistblue', // 'mistblue' | 'terracotta' | 'teal' | 'sage' | 'amber' | 'graphite'
       nickname: '大睡理论践行者',
@@ -61,6 +64,11 @@ function createDefaultState() {
         waterMl: 750,
         extraVeggieG: 0,
         extraProteinG: 0,
+        meals: [],
+        walkMeters: 0,
+        walkMinutes: 0,
+        walkKcal: 0,
+        walks: [],
         dinnerDone: false,
         dinnerDoneAt: null,
         sleepReady: false,
@@ -126,13 +134,50 @@ export function ensureTodayLog(state) {
       waterMl: 0,
       extraVeggieG: 0,
       extraProteinG: 0,
+      meals: [],
+      walkMeters: 0,
+      walkMinutes: 0,
+      walkKcal: 0,
+      walks: [],
       dinnerDone: false,
       dinnerDoneAt: null,
       sleepReady: false,
       sleepReadyAt: null,
     };
   }
+  if (!Array.isArray(state.dailyLogs[today].meals)) state.dailyLogs[today].meals = [];
+  if (!Array.isArray(state.dailyLogs[today].walks)) state.dailyLogs[today].walks = [];
   return state.dailyLogs[today];
+}
+
+export function getRecent7DaysNutrition(state) {
+  const days = [];
+  const names = ['日', '一', '二', '三', '四', '五', '六'];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() - i);
+    const key = getTodayKey(dt);
+    const log = state.dailyLogs[key] || {};
+    const meals = Array.isArray(log.meals) ? log.meals : [];
+    const calories = meals.reduce((s, m) => s + (Number(m.totalCalories) || 0), 0);
+    const protein = meals.reduce((s, m) => s + (Number(m.proteinGrams) || 0), 0) + (log.extraProteinG || 0);
+    const carbs = meals.reduce((s, m) => s + (Number(m.carbsGrams) || 0), 0);
+    const fat = meals.reduce((s, m) => s + (Number(m.fatGrams) || 0), 0);
+    const veggie = meals.reduce((s, m) => s + (Number(m.veggieGrams) || 0), 0) + (log.extraVeggieG || 0);
+    days.push({
+      key,
+      label: i === 0 ? '今天' : `周${names[dt.getDay()]}`,
+      calories: Math.round(calories),
+      protein: Math.round(protein),
+      carbs: Math.round(carbs),
+      fat: Math.round(fat),
+      veggie: Math.round(veggie),
+      waterMl: log.waterMl || 0,
+      mealCount: meals.length,
+    });
+  }
+  return days;
 }
 
 export function computeSleepStreak(state) {

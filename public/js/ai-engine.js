@@ -52,7 +52,7 @@ export async function chatWithLongevityAgent({ userText, history = [], rhythm, s
     return null;
   }
 
-  const sysPrompt = `你是「大睡食堂」手机端延年益寿 Agent（理念：电脑端 Agent 负责 Coding，手机端 Agent 负责帮助人们延年益寿，管好饮食、喝水与睡眠）。
+  const sysPrompt = `你是「大睡食堂」手机端更好的生活 Agent（理念：电脑端 Agent 负责 Coding，手机端 Agent 负责帮助人们更好的生活，管好饮食、喝水与睡眠）。
 用户此刻实时身体状态：
 - 目标大睡时间：${settings.bedtime}（晚饭最晚封筷线：${rhythm.milestones[2]?.time}，距大睡还有 ${Math.round(rhythm.minsToBed)} 分钟）
 - 今日喝水：${stats.waterMl} / ${settings.waterGoalMl} ml
@@ -562,4 +562,187 @@ ${JSON.stringify({
   }
 
   return { recipe: next, mode: 'offline' };
+}
+
+export function compressImageFile(file, maxSide = 960, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片格式无效'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function createThumbFromDataUrl(dataUrl, maxSide = 320, quality = 0.7) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(dataUrl);
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.src = dataUrl;
+  });
+}
+
+const OFFLINE_FOOD_DB = [
+  { re: /米饭|白饭|糙米|杂粮饭/, name: '米饭', portion: '约150g(半碗到一碗)', calories: 185, protein: 4, carbs: 40, fat: 0.5, veggie: 0 },
+  { re: /面条|牛肉面|汤面|米粉|粿条|河粉/, name: '汤面/粉', portion: '约1碗', calories: 380, protein: 16, carbs: 58, fat: 8, veggie: 50 },
+  { re: /粥|小米粥|瘦肉粥|南瓜粥/, name: '养生热粥', portion: '约1碗', calories: 190, protein: 9, carbs: 32, fat: 2.5, veggie: 20 },
+  { re: /鸡蛋|水煮蛋|煎蛋|滑蛋|番茄炒蛋|西红柿炒蛋/, name: '鸡蛋/番茄炒蛋', portion: '约1份', calories: 195, protein: 13, carbs: 6, fat: 13, veggie: 80 },
+  { re: /鸡胸|鸡肉|白切鸡|烤鸡/, name: '鸡胸/鸡肉', portion: '约150g', calories: 220, protein: 34, carbs: 2, fat: 7, veggie: 0 },
+  { re: /牛肉|肥牛|牛腩|牛排/, name: '牛肉', portion: '约150g', calories: 270, protein: 30, carbs: 2, fat: 15, veggie: 0 },
+  { re: /鱼|鲈鱼|三文鱼|虾|海鲜/, name: '鱼/虾海鲜', portion: '约150g', calories: 210, protein: 30, carbs: 1, fat: 9, veggie: 0 },
+  { re: /猪肉|排骨|五花肉|回锅肉|水煮肉/, name: '猪肉类', portion: '约150g', calories: 340, protein: 22, carbs: 4, fat: 26, veggie: 0 },
+  { re: /豆腐|豆干|豆浆/, name: '豆腐/豆制品', portion: '约150g', calories: 130, protein: 12, carbs: 4, fat: 7, veggie: 0 },
+  { re: /西兰花|青菜|菜心|生菜|菠菜|白菜|娃娃菜|油麦菜|时蔬|蔬菜|沙拉|黄瓜|番茄|木耳|金针菇/, name: '时令蔬菜', portion: '约200g', calories: 65, protein: 4, carbs: 9, fat: 2, veggie: 200 },
+  { re: /奶茶|可乐|甜品|蛋糕|油条|炸鸡|烧烤/, name: '高糖/油炸食物', portion: '约1份', calories: 390, protein: 6, carbs: 48, fat: 19, veggie: 0 },
+];
+
+export function inferMealTypeByClock(date = new Date()) {
+  const h = date.getHours();
+  if (h < 10) return '早餐';
+  if (h < 15) return '午餐';
+  if (h < 21) return '晚餐';
+  return '夜宵/加餐';
+}
+
+export async function analyzeMealPhoto({ imageDataUrl, note = '', mealType = '', aiSettings }) {
+  const finalMealType = mealType || inferMealTypeByClock();
+
+  if (hasCustomAiConfig(aiSettings) && aiSettings.apiKey?.trim()) {
+    const sysPrompt = `你是「大睡食堂」的专业临床营养师与视觉热量估算专家。请仔细查看用户上传的这顿饭照片${note ? `（用户补充说明：${note}）` : ''}，逐一识别盘中/碗里的食物，估算真实合理的重量、热量(kcal)、蛋白质(g)、碳水(g)、脂肪(g)和蔬菜克数(g)，并从「大睡理论（晚饭少油少辣、易消化不反酸）」给出评分与一句实用建议。
+必须严格只输出 JSON（不要 markdown 代码块）：
+{
+  "mealName": "这顿饭的简洁概括名（如：番茄炒蛋配西兰花杂粮饭）",
+  "totalCalories": 520,
+  "proteinGrams": 32,
+  "carbsGrams": 54,
+  "fatGrams": 16,
+  "veggieGrams": 180,
+  "sleepScore": 1到5整数,
+  "comment": "50字以内温暖实用的营养与大睡点评",
+  "items": [
+    {"name": "具体菜名", "portion": "估重如150g", "calories": 210, "protein": 14, "carbs": 8, "fat": 13}
+  ]
+}`;
+
+    const userContent = imageDataUrl
+      ? [
+          { type: 'text', text: note ? `这顿是${finalMealType}，补充说明：${note}。请识图拆解每道菜并计算总热量与营养素。` : `这顿是${finalMealType}，请识别照片中的所有食物并估算每项和总计热量、蛋白、碳水、脂肪、蔬菜克数。` },
+          { type: 'image_url', image_url: { url: imageDataUrl } },
+        ]
+      : `这顿是${finalMealType}，吃的食物是：${note}。请精准拆解每道菜的热量、蛋白质、碳水、脂肪和蔬菜克数。`;
+
+    try {
+      const { content, reasoning } = await callOpenAiCompatible(
+        aiSettings,
+        [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: userContent },
+        ],
+        0.25
+      );
+      const p = extractJsonObject(content);
+      const items = Array.isArray(p.items)
+        ? p.items.map((it) => ({
+            name: String(it.name || '食物').trim(),
+            portion: String(it.portion || '1份').trim(),
+            calories: Math.max(0, Math.round(Number(it.calories) || 0)),
+            protein: Math.max(0, Math.round(Number(it.protein) || 0)),
+            carbs: Math.max(0, Math.round(Number(it.carbs) || 0)),
+            fat: Math.max(0, Math.round(Number(it.fat) || 0)),
+          }))
+        : [];
+
+      const sumCal = items.reduce((s, i) => s + i.calories, 0);
+      const sumPro = items.reduce((s, i) => s + i.protein, 0);
+      const sumCarb = items.reduce((s, i) => s + i.carbs, 0);
+      const sumFat = items.reduce((s, i) => s + i.fat, 0);
+
+      return {
+        mode: 'vlm',
+        reasoning,
+        meal: {
+          id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          mealType: finalMealType,
+          mealName: String(p.mealName || items.map((i) => i.name).slice(0, 3).join(' + ') || '一顿美食').trim(),
+          totalCalories: Math.max(10, Math.round(Number(p.totalCalories) || sumCal || 420)),
+          proteinGrams: Math.max(0, Math.round(Number(p.proteinGrams) ?? sumPro)),
+          carbsGrams: Math.max(0, Math.round(Number(p.carbsGrams) ?? sumCarb)),
+          fatGrams: Math.max(0, Math.round(Number(p.fatGrams) ?? sumFat)),
+          veggieGrams: Math.max(0, Math.round(Number(p.veggieGrams) || 0)),
+          sleepScore: Math.max(1, Math.min(5, Math.round(Number(p.sleepScore) || 4))),
+          comment: String(p.comment || '已识图入账，记得餐后适量喝水、睡前3小时封筷。').trim(),
+          items,
+          loggedAt: new Date().toISOString(),
+        },
+      };
+    } catch (err) {
+      // If note provided, fall back gracefully to offline estimator instead of failing!
+      if (!note) throw err;
+    }
+  }
+
+  // Offline Chinese nutrition dictionary estimator
+  const text = String(note || '').trim();
+  const matched = [];
+  for (const row of OFFLINE_FOOD_DB) {
+    if (row.re.test(text)) {
+      matched.push({ ...row });
+    }
+  }
+  if (!matched.length) {
+    matched.push(
+      { name: text || '家常简餐', portion: '约1份', calories: 460, protein: 24, carbs: 52, fat: 16, veggie: 140 }
+    );
+  }
+  const totalCalories = matched.reduce((s, i) => s + i.calories, 0);
+  const proteinGrams = Math.round(matched.reduce((s, i) => s + i.protein, 0));
+  const carbsGrams = Math.round(matched.reduce((s, i) => s + i.carbs, 0));
+  const fatGrams = Math.round(matched.reduce((s, i) => s + i.fat, 0));
+  const veggieGrams = Math.round(matched.reduce((s, i) => s + i.veggie, 0));
+  const isHeavy = /油炸|烧烤|奶茶|火锅|麻辣|重油/.test(text) || fatGrams > 35;
+
+  return {
+    mode: 'offline',
+    reasoning: '',
+    meal: {
+      id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      mealType: finalMealType,
+      mealName: text ? text.slice(0, 20) : matched.map((i) => i.name).join(' + '),
+      totalCalories,
+      proteinGrams,
+      carbsGrams,
+      fatGrams,
+      veggieGrams,
+      sleepScore: isHeavy ? 2 : 4,
+      comment: isHeavy
+        ? '本餐油脂/糖分偏高，建议配一大杯白水并提前封筷，避免影响夜间深睡。'
+        : '已按中餐营养表入账！去设置里填入视觉模型 Key（如 DeepSeek V4.1）即可直接看照片精准识菜算卡路里。',
+      items: matched.map(({ name, portion, calories, protein, carbs, fat }) => ({ name, portion, calories, protein, carbs, fat })),
+      loggedAt: new Date().toISOString(),
+    },
+  };
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#F4F6FA" />
-  <meta name="description" content="大睡食堂 (DaShui Agent) — 电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿：饮食、喝水、睡眠与一键外卖避坑。" />
+  <meta name="description" content="大睡食堂 (DaShui Agent) — 电脑端 Agent 负责 Coding，手机端 Agent 负责更好的生活：饮食、喝水、睡眠与一键外卖避坑。" />
   <title>大睡食堂 · DaShui Agent</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -22,14 +22,14 @@
           <img src="/icon.svg" alt="大睡食堂" class="brand-logo" />
           <div class="brand-copy">
             <div class="brand-title">大睡食堂</div>
-            <div class="brand-sub">DaShui Longevity Agent</div>
+            <div class="brand-sub">DaShui Better-Life Agent</div>
           </div>
         </div>
         <button class="icon-btn drawer-close-btn" id="btn-close-drawer" aria-label="关闭"></button>
       </div>
 
       <div class="drawer-tagline">
-        电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿。
+        电脑端 Agent 负责 Coding，手机端 Agent 负责更好的生活。
       </div>
 
       <nav class="drawer-nav">
@@ -37,6 +37,11 @@
           <span class="nav-svg" data-icon="chat"></span>
           <span>对话与外卖 Agent</span>
           <span class="nav-pill" id="nav-a11y-dot">就绪</span>
+        </button>
+        <button class="nav-btn" data-tab="walk">
+          <span class="nav-svg" data-icon="mapPin"></span>
+          <span>出去走走 · 地图</span>
+          <span class="nav-pill" id="nav-walk-pill">0m</span>
         </button>
         <button class="nav-btn" data-tab="recipes">
           <span class="nav-svg" data-icon="book"></span>
@@ -113,10 +118,16 @@
             </button>
 
             <h1 class="dsh-hero-title">今天，想怎么吃好睡好？</h1>
-            <p class="dsh-hero-sub">电脑 Agent 负责 Coding，手机 Agent 负责延年益寿</p>
+            <p class="dsh-hero-sub">电脑 Agent 负责 Coding，手机 Agent 负责更好的生活</p>
 
             <!-- Compact Unified Health Ring Bar (1 clean surface, not 4 noisy boxes!) -->
             <div class="vitals-dock">
+              <button class="vital-cell" id="btn-vital-calories" title="查看今日总热量与三餐照片账本">
+                <span class="vital-svg accent-tint" data-icon="flame"></span>
+                <strong id="vital-calories">0 kcal</strong>
+                <em>今日热量</em>
+              </button>
+              <div class="vital-divider"></div>
               <button class="vital-cell" data-add-water="250">
                 <span class="vital-svg water" data-icon="droplet"></span>
                 <strong id="vital-water">750ml</strong>
@@ -129,12 +140,6 @@
                 <em>大菜 +</em>
               </button>
               <div class="vital-divider"></div>
-              <button class="vital-cell" data-add-protein="14">
-                <span class="vital-svg protein" data-icon="flame"></span>
-                <strong id="vital-protein">0g</strong>
-                <em>蛋白 +</em>
-              </button>
-              <div class="vital-divider"></div>
               <button class="vital-cell" id="btn-vital-sleep">
                 <span class="vital-svg sleep" data-icon="moon"></span>
                 <strong id="vital-sleep">1天</strong>
@@ -142,13 +147,22 @@
               </button>
             </div>
 
-            <!-- 3 Clean DSH-Go Starter Rows -->
+            <!-- 4 Clean DSH-Go Starter Rows -->
             <div class="starter-list">
+              <button class="starter-row" id="btn-starter-snap-meal">
+                <span class="starter-icon protein-tint" data-icon="camera"></span>
+                <div class="starter-text">
+                  <strong>拍一下这顿饭 · 秒算卡路里</strong>
+                  <span>上传餐食照片，AI 自动拆解热量、蛋白、碳水、脂肪并汇总每日账本</span>
+                </div>
+                <span class="starter-arrow" data-icon="chevronRight"></span>
+              </button>
+
               <button class="starter-row" data-quick-prompt="太累了帮我点一份大睡友好外卖，预算35，要清淡高蛋白">
                 <span class="starter-icon accent-tint" data-icon="bike"></span>
                 <div class="starter-text">
-                  <strong>一键自动点大睡外卖</strong>
-                  <span>搜店加购填少油少盐备注，付款前自动停手</span>
+                  <strong>一键大睡外卖（直达/自动点）</strong>
+                  <span>0.5 秒空降搜索结果或自动搜店填少油备注，付款前停手</span>
                 </div>
                 <span class="starter-arrow" data-icon="chevronRight"></span>
               </button>
@@ -225,11 +239,15 @@
             ></textarea>
             <div class="composer-toolbar">
               <div class="composer-left-tools">
-                <button type="button" class="tool-chip" id="btn-composer-import">
-                  <span class="btn-svg" data-icon="plus"></span>
-                  <span>导入</span>
+                <button type="button" class="tool-chip primary-chip" id="btn-composer-snap" title="拍吃饭照片算卡路里与营养">
+                  <span class="btn-svg" data-icon="camera"></span>
+                  <span>拍饭算卡</span>
                 </button>
-                <button type="button" class="tool-chip" id="btn-cycle-platform" title="点击切换自动点外卖平台">
+                <button type="button" class="tool-chip" id="btn-composer-import" title="导入小红书/抖音菜谱">
+                  <span class="btn-svg" data-icon="plus"></span>
+                  <span>菜谱</span>
+                </button>
+                <button type="button" class="tool-chip" id="btn-cycle-platform" title="点击切换外卖平台">
                   <span class="btn-svg" data-icon="bike"></span>
                   <span id="platform-pill-label">美团外卖</span>
                 </button>
@@ -247,10 +265,62 @@
           <!-- Clean Minimal Dock Shortcuts (Vector Icons, Zero Clutter) -->
           <div class="dock-tabs">
             <button class="dock-tab active" data-tab="today"><span class="btn-svg" data-icon="chat"></span><em>Agent</em></button>
+            <button class="dock-tab" data-tab="walk"><span class="btn-svg" data-icon="mapPin"></span><em>走走</em></button>
             <button class="dock-tab" data-tab="recipes"><span class="btn-svg" data-icon="book"></span><em>菜谱</em></button>
-            <button class="dock-tab" data-tab="plan"><span class="btn-svg" data-icon="calendar"></span><em>排菜</em></button>
             <button class="dock-tab" data-tab="grocery"><span class="btn-svg" data-icon="cart"></span><em>买菜</em></button>
             <button class="dock-tab" data-tab="studio"><span class="btn-svg" data-icon="image"></span><em>海报</em></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1.5: WALK MAP ("出去走走" · 大溜理论) -->
+      <section class="tab-panel walk-panel" id="panel-walk">
+        <div class="walk-map-stage">
+          <canvas id="walk-map-canvas"></canvas>
+
+          <!-- Top Floating Status Badge over Map -->
+          <div class="walk-float-top">
+            <div class="walk-gps-pill" id="walk-gps-status">
+              <span class="live-pulse"></span>
+              <span id="walk-gps-text">点击定位或开始散步，记录饭后控糖轨迹</span>
+            </div>
+            <div class="walk-map-ctrls">
+              <button class="map-ctrl-btn" id="btn-map-locate" title="定位到我"></button>
+              <button class="map-ctrl-btn" id="btn-map-zoom-in" title="放大">+</button>
+              <button class="map-ctrl-btn" id="btn-map-zoom-out" title="缩小">−</button>
+            </div>
+          </div>
+
+          <!-- Bottom Floating Walk Control Sheet -->
+          <div class="walk-float-sheet">
+            <div class="walk-metrics-row">
+              <div class="walk-metric">
+                <strong id="walk-live-dist">0 m</strong>
+                <span>本次距离</span>
+              </div>
+              <div class="walk-metric">
+                <strong id="walk-live-time">00:00</strong>
+                <span>散步时长</span>
+              </div>
+              <div class="walk-metric">
+                <strong id="walk-live-kcal">0 kcal</strong>
+                <span>消耗热量</span>
+              </div>
+              <div class="walk-metric">
+                <strong id="walk-today-total">0 m</strong>
+                <span>今日累计</span>
+              </div>
+            </div>
+
+            <div class="walk-cta-row">
+              <button class="accent-btn full" id="btn-walk-toggle">开始饭后散步（15分钟控糖助眠）</button>
+              <button class="soft-btn" id="btn-walk-quick-15" title="没带手机出门？直接记一次 15 分钟散步">+15分钟</button>
+            </div>
+
+            <div class="walk-nearby-row">
+              <span class="muted-sm" style="margin:0;">附近去哪走走（高德直达）：</span>
+              <div class="btn-row" id="walk-nearby-chips"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -415,8 +485,8 @@
                   <div class="btn-row">
                     <button type="submit" class="accent-btn sm">保存并启用大脑</button>
                     <button type="button" class="soft-btn sm" id="btn-parse-env">解析 .env</button>
-                    <button type="button" class="soft-btn sm" id="btn-fill-volc">火山 DeepSeek V4.1</button>
-                    <button type="button" class="soft-btn sm" id="btn-fill-deepseek">DeepSeek</button>
+                    <button type="button" class="soft-btn sm" id="btn-fill-deepseek">Gemini 2.5 Pro</button>
+                    <button type="button" class="soft-btn sm" id="btn-fill-volc">火山 V4 Pro (671B)</button>
                     <button type="button" class="soft-btn sm" id="btn-fill-ollama">Ollama</button>
                   </div>
                 </form>
@@ -428,6 +498,7 @@
                   <label><span>海报昵称</span><input type="text" id="goal-nickname" /></label>
                   <label><span>目标大睡</span><input type="time" id="goal-bedtime" value="23:00" /></label>
                   <label><span>晚饭间隔（小时）</span><input type="number" id="goal-gap" min="2" max="5" step="0.5" /></label>
+                  <label><span>每日热量目标（kcal）</span><input type="number" id="goal-calories" min="1000" max="4000" step="50" /></label>
                   <label><span>大水目标（ml）</span><input type="number" id="goal-water" min="1000" max="4000" step="100" /></label>
                   <label><span>大菜目标（g）</span><input type="number" id="goal-veggie" min="150" max="1000" step="50" /></label>
                   <label><span>蛋白目标（g）</span><input type="number" id="goal-protein" min="30" max="200" step="5" /></label>
@@ -454,8 +525,8 @@
       <!-- Shared Clean Floating Bottom Tab Bar for Subpages -->
       <nav class="subpage-bottom-bar hidden" id="subpage-bottom-bar">
         <button class="dock-tab" data-tab="today"><span class="btn-svg" data-icon="chat"></span><em>Agent</em></button>
+        <button class="dock-tab" data-tab="walk"><span class="btn-svg" data-icon="mapPin"></span><em>走走</em></button>
         <button class="dock-tab" data-tab="recipes"><span class="btn-svg" data-icon="book"></span><em>菜谱</em></button>
-        <button class="dock-tab" data-tab="plan"><span class="btn-svg" data-icon="calendar"></span><em>排菜</em></button>
         <button class="dock-tab" data-tab="grocery"><span class="btn-svg" data-icon="cart"></span><em>买菜</em></button>
         <button class="dock-tab" data-tab="studio"><span class="btn-svg" data-icon="image"></span><em>海报</em></button>
       </nav>
@@ -467,7 +538,7 @@
     <div class="modal-sheet">
       <div class="sheet-handle"></div>
       <div class="modal-head">
-        <h3>今日延年益寿节律</h3>
+        <h3>今日更好的生活节律</h3>
         <button class="icon-btn" data-close-modal="modal-rhythm" aria-label="关闭"></button>
       </div>
 
@@ -480,11 +551,22 @@
 
       <div class="sheet-bars">
         <div class="sheet-bar-row">
+          <div class="sheet-bar-top"><span>今日总热量（拍照 + 排菜汇总）</span><strong id="stat-calories-text">0 / 1800 kcal</strong></div>
+          <div class="progress-bar"><div class="progress-fill cal-fill" id="bar-calories"></div></div>
+          <div class="macro-mini-row" id="macro-mini-row">
+            <span>蛋白 <strong id="macro-protein-val">0g</strong></span>
+            <span>碳水 <strong id="macro-carbs-val">0g</strong></span>
+            <span>脂肪 <strong id="macro-fat-val">0g</strong></span>
+            <span>蔬菜 <strong id="macro-veggie-val">0g</strong></span>
+          </div>
+        </div>
+        <div class="sheet-bar-row">
           <div class="sheet-bar-top"><span>大水理论</span><strong id="stat-water-text">750 / 2000 ml</strong></div>
           <div class="progress-bar"><div class="progress-fill water-fill" id="bar-water"></div></div>
           <div class="btn-row" style="margin-top:8px;">
             <button class="soft-btn sm" data-add-water="250">+250ml</button>
             <button class="soft-btn sm" data-add-water="500">+500ml 大水</button>
+            <button class="accent-btn sm" id="btn-sheet-snap-meal">拍一顿饭算卡路里</button>
           </div>
         </div>
         <div class="sheet-bar-row">
@@ -497,10 +579,76 @@
         </div>
       </div>
 
+      <!-- Today Logged Meal Photos Timeline -->
+      <div class="ledger-section">
+        <div class="ledger-head">
+          <strong>今日饮食实拍账本</strong>
+          <span class="muted-sm" id="ledger-meal-count">0 顿已记录</span>
+        </div>
+        <div class="meal-log-list" id="meal-log-list"></div>
+      </div>
+
+      <!-- 7-Day Calorie Trend Bar Chart -->
+      <div class="ledger-section">
+        <div class="ledger-head">
+          <strong>近 7 天每日热量趋势 (kcal)</strong>
+          <span class="muted-sm" id="ledger-goal-line">目标 1800</span>
+        </div>
+        <div class="week-cal-chart" id="week-cal-chart"></div>
+      </div>
+
       <div class="btn-row" style="margin-top:16px;">
         <button class="soft-btn sm" id="btn-enable-reminders">开启每日推送</button>
         <button class="soft-btn sm" id="btn-checkin-dinner">已放下筷子</button>
         <button class="accent-btn sm" id="btn-checkin-sleep">准备断电大睡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM SHEET: SNAP MEAL PHOTO -> CALORIES & MACROS -->
+  <div class="modal-backdrop hidden" id="modal-snap-meal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="modal-head">
+        <h3>拍饭算卡路里与营养</h3>
+        <button class="icon-btn" data-close-modal="modal-snap-meal" aria-label="关闭"></button>
+      </div>
+
+      <div class="segmented meal-type-seg" id="snap-meal-type-seg">
+        <button type="button" class="seg-btn active" data-meal-type="早餐">早餐</button>
+        <button type="button" class="seg-btn" data-meal-type="午餐">午餐</button>
+        <button type="button" class="seg-btn" data-meal-type="晚餐">晚餐</button>
+        <button type="button" class="seg-btn" data-meal-type="加餐">加餐</button>
+      </div>
+
+      <label class="snap-upload-zone" id="snap-upload-zone">
+        <input type="file" id="snap-meal-file" accept="image/*" hidden />
+        <div class="snap-upload-empty" id="snap-upload-empty">
+          <span class="snap-cam-circle" data-icon="camera"></span>
+          <strong>点击拍照或从相册上传这顿饭</strong>
+          <span class="muted-sm">支持 DeepSeek V4.1 / Gemini / Qwen-VL 自动视觉识菜拆解卡路里</span>
+        </div>
+        <img id="snap-meal-preview" class="snap-preview-img hidden" alt="餐食照片预览" />
+      </label>
+
+      <div class="snap-note-wrap">
+        <input
+          type="text"
+          id="snap-meal-note"
+          placeholder="可选补充（如：半碗米饭、少油、或者没传图直接写吃了啥）"
+        />
+        <div class="sample-bar" style="margin-top:8px;margin-bottom:0;">
+          <button type="button" class="link-chip" data-snap-sample="半碗米饭、番茄炒蛋、白灼菜心">番茄炒蛋+菜心</button>
+          <button type="button" class="link-chip" data-snap-sample="潮汕鲜牛肉粿条、加生菜、卤蛋">牛肉粿条+卤蛋</button>
+          <button type="button" class="link-chip" data-snap-sample="煎鸡胸肉150g、西兰花、玉米半根">薄肌鸡胸餐</button>
+        </div>
+      </div>
+
+      <div class="modal-error hidden" id="snap-error"></div>
+
+      <div class="modal-foot">
+        <button class="soft-btn sm" data-close-modal="modal-snap-meal">取消</button>
+        <button class="accent-btn sm" id="btn-submit-snap-meal">开始识别并记入今日</button>
       </div>
     </div>
   </div>

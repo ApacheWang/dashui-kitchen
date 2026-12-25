@@ -98,7 +98,7 @@ export function renderDailyReportPoster(canvas, { state, rhythm, todayStats, str
 
   ctx.fillStyle = 'rgba(237, 231, 223, 0.78)';
   ctx.font = `400 28px ${fontSans}`;
-  ctx.fillText(`@${state.settings.nickname || '大睡理论践行者'} · 电脑 Agent 负责 Coding，手机 Agent 负责延年益寿`, 72, 385);
+  ctx.fillText(`@${state.settings.nickname || '大睡理论践行者'} · 电脑 Agent 负责 Coding，手机 Agent 负责更好的生活`, 72, 385);
 
   // Main Cream Card
   roundRect(ctx, 72, 438, W - 144, 710, 38);
@@ -130,6 +130,13 @@ export function renderDailyReportPoster(canvas, { state, rhythm, todayStats, str
   // 4 metric bars
   const metrics = [
     {
+      icon: '🔥',
+      label: '今日热量',
+      value: `${todayStats.caloriesKcal || 0} / ${state.settings.calorieGoalKcal || 1800} kcal`,
+      pct: Math.min(100, Math.round(((todayStats.caloriesKcal || 0) / (state.settings.calorieGoalKcal || 1800)) * 100)),
+      color: '#D95D39',
+    },
+    {
       icon: '💧',
       label: '大水理论',
       value: `${todayStats.waterMl} / ${state.settings.waterGoalMl} ml`,
@@ -149,13 +156,6 @@ export function renderDailyReportPoster(canvas, { state, rhythm, todayStats, str
       value: `${todayStats.proteinG} / ${state.settings.proteinGoalG} g`,
       pct: proteinPct,
       color: '#C68B2C',
-    },
-    {
-      icon: '💤',
-      label: '大睡红线',
-      value: `目标 ${state.settings.bedtime} 睡 · 连续 ${Math.max(1, streak)} 天`,
-      pct: sleepDone ? 100 : 65,
-      color: '#3B4D80',
     },
   ];
 
@@ -380,7 +380,7 @@ export async function renderRecipeCardPoster(canvas, recipe) {
 
   ctx.fillStyle = '#3F7D58';
   ctx.font = `700 23px ${fontSans}`;
-  ctx.fillText('🌙 电脑 Agent 负责 Coding，手机 Agent 负责延年益寿 · 大睡食堂开源', 92, 1326);
+  ctx.fillText('🌙 电脑 Agent 负责 Coding，手机 Agent 负责更好的生活 · 大睡食堂开源', 92, 1326);
 
   ctx.fillStyle = '#53473F';
   ctx.font = `500 22px ${fontSans}`;
