@@ -79,6 +79,7 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo node;
         String text;
         String desc;
+        String resId;
         String cls;
         boolean clickable;
         boolean editable;
@@ -233,23 +234,46 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
         executeOneStep();
     };
 
+    private AccessibilityNodeInfo findTargetAppRoot() {
+        List<android.view.accessibility.AccessibilityWindowInfo> windows = getWindows();
+        AccessibilityNodeInfo fallbackAppRoot = null;
+        if (windows != null) {
+            for (android.view.accessibility.AccessibilityWindowInfo win : windows) {
+                if (win == null) continue;
+                if (win.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = win.getRoot();
+                if (r == null) continue;
+                String pkg = r.getPackageName() != null ? r.getPackageName().toString() : "";
+                if (currentTask != null && pkg.equals(currentTask.targetPackage)) {
+                    return r;
+                }
+                if (DELIVERY_PACKAGES.contains(pkg)) {
+                    fallbackAppRoot = r;
+                }
+            }
+        }
+        if (fallbackAppRoot != null) return fallbackAppRoot;
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) {
+            String pkg = active.getPackageName() != null ? active.getPackageName().toString() : "";
+            if (!pkg.equals(getPackageName())) return active;
+        }
+        return null;
+    }
+
     private void executeOneStep() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = findTargetAppRoot();
         if (root == null) {
-            updateOverlayText("⏳ 等待页面加载... (" + stepCount + "/" + maxSteps + ")");
+            updateOverlayText("⏳ 等待" + currentTask.platformName + "打开... (" + stepCount + "/" + maxSteps + ")");
             scheduleNextTick(1400);
             return;
         }
 
         String activePkg = root.getPackageName() != null ? root.getPackageName().toString() : "";
         if (!DELIVERY_PACKAGES.contains(activePkg) && !activePkg.equals(currentTask.targetPackage)) {
-            if (stage == Stage.WAIT_APP && stepCount <= 5) {
-                updateOverlayText("🛵 正在等待" + currentTask.platformName + "打开...");
-                scheduleNextTick(1500);
-                return;
-            }
-            if (activePkg.equals(getPackageName())) {
-                scheduleNextTick(1500);
+            if (stage == Stage.WAIT_APP && stepCount <= 6) {
+                updateOverlayText("🛵 正在等待" + currentTask.platformName + "进入前台...");
+                scheduleNextTick(1400);
                 return;
             }
         }
@@ -496,8 +520,12 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
         int limit = Math.min(nodes.size(), 65);
         for (int i = 0; i < limit; i++) {
             NodeItem n = nodes.get(i);
+            String shortId = (n.resId != null && n.resId.contains("/"))
+                    ? n.resId.substring(n.resId.lastIndexOf('/') + 1)
+                    : "";
             uiDump.append("[").append(n.id).append("] ")
                     .append(n.label().replace("\n", " "))
+                    .append(shortId.isEmpty() ? "" : " id=" + shortId)
                     .append(n.editable ? " [输入框]" : "")
                     .append(n.clickable ? " [可点]" : "")
                     .append(" (").append(n.bounds.centerX()).append(",").append(n.bounds.centerY()).append(")\n");
@@ -529,8 +557,8 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
 
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setRequestMethod("POST");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(20000);
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(35000);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setRequestProperty("Authorization", "Bearer " + task.aiApiKey.trim());
@@ -553,7 +581,11 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
         }
 
         JSONObject parsed = new JSONObject(resp.toString());
-        String content = parsed.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+        JSONObject msgObj = parsed.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+        String content = msgObj.optString("content", "");
+        if (content.trim().isEmpty()) {
+            content = msgObj.optString("reasoning_content", "");
+        }
         int s = content.indexOf('{');
         int e = content.lastIndexOf('}');
         if (s < 0 || e <= s) throw new RuntimeException("No JSON in LLM output");
@@ -633,16 +665,18 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
         if (r.width() > 6 && r.height() > 6 && r.right > 0 && r.bottom > 0 && r.left < screenW && r.top < screenH) {
             String text = node.getText() != null ? node.getText().toString().trim() : "";
             String desc = node.getContentDescription() != null ? node.getContentDescription().toString().trim() : "";
+            String resId = node.getViewIdResourceName() != null ? node.getViewIdResourceName() : "";
             String cls = node.getClassName() != null ? node.getClassName().toString() : "";
             boolean editable = node.isEditable() || cls.endsWith("EditText");
             boolean clickable = node.isClickable();
 
-            if (!text.isEmpty() || !desc.isEmpty() || editable) {
+            if (!text.isEmpty() || !desc.isEmpty() || editable || resId.contains("search")) {
                 NodeItem item = new NodeItem();
                 item.id = out.size();
                 item.node = node;
                 item.text = text;
                 item.desc = desc;
+                item.resId = resId;
                 item.cls = cls;
                 item.clickable = clickable;
                 item.editable = editable;
@@ -717,16 +751,28 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
     }
 
     private NodeItem findTopSearchTrigger(List<NodeItem> nodes, int screenH) {
-        int maxTop = (int) (screenH * 0.28);
+        int maxTop = (int) (screenH * 0.25);
+        // 1. Exact resource-id match for Meituan Waimai / Eleme / JD search bar input area (avoid right-side '搜索' submit button!)
         for (NodeItem n : nodes) {
             if (n.bounds.top > maxTop) continue;
-            String l = n.label();
-            if (l.contains("搜索") || l.contains("搜美食") || l.contains("搜商品") || l.contains("大家都在搜") || l.contains("想吃")) {
+            String id = n.resId != null ? n.resId.toLowerCase() : "";
+            if ((id.contains("txt_search") || id.contains("search_word") || id.contains("homepage_search_icon")
+                    || id.contains("search_bar") || id.contains("search_edit"))
+                    && !id.contains("button_search")) {
                 return n;
             }
         }
+        // 2. Desc/text match excluding the small right-side '搜索' button
         for (NodeItem n : nodes) {
-            if (n.bounds.top > (int) (screenH * 0.06) && n.bounds.bottom < maxTop && n.bounds.width() > 260 && n.clickable) {
+            if (n.bounds.top > maxTop) continue;
+            String l = n.label();
+            if (l.contains("搜索框") || l.contains("搜美食") || l.contains("搜商品") || l.contains("大家都在搜") || l.contains("想吃")) {
+                return n;
+            }
+        }
+        // 3. Wide search container bar in top 25%
+        for (NodeItem n : nodes) {
+            if (n.bounds.top > (int) (screenH * 0.06) && n.bounds.bottom < maxTop && n.bounds.width() > 400 && n.clickable) {
                 return n;
             }
         }
@@ -945,8 +991,8 @@ public class FoodOrderAccessibilityService extends AccessibilityService {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT
             );
-            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.y = dp(42);
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.y = dp(76);
             lp.horizontalMargin = 0.04f;
 
             try {

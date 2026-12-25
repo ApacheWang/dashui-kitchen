@@ -903,8 +903,8 @@ button { cursor: pointer; user-select: none; }
 
 .form-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .form-stack label, .form-grid-2 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); }
-.form-stack input[type="url"], .form-stack input[type="text"], .form-stack input[type="password"], .form-grid-2 input {
-  border: none; border-radius: 11px; padding: 9px 11px; background: var(--bg); outline: none; color: var(--text); font-size: 0.86rem;
+.form-stack input[type="url"], .form-stack input[type="text"], .form-stack input[type="password"], .form-stack textarea, .form-grid-2 input {
+  border: none; border-radius: 11px; padding: 9px 11px; background: var(--bg); outline: none; color: var(--text); font-size: 0.86rem; resize: vertical;
 }
 .checkbox-row { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; }
 .form-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }

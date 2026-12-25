@@ -21,9 +21,11 @@ async function callOpenAiCompatible(aiSettings, messages, temperature = 0.4) {
     if (!res.ok) {
       throw new Error(data.error?.message || data.error || `AI 请求失败 (${res.status})`);
     }
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) throw new Error('模型未返回有效内容');
-    return content;
+    const msg = data.choices?.[0]?.message;
+    const content = msg?.content || '';
+    const reasoning = msg?.reasoning_content || '';
+    if (!content && !reasoning) throw new Error('模型未返回有效内容');
+    return { content: content || reasoning, reasoning };
   }
 
   const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
@@ -38,7 +40,77 @@ async function callOpenAiCompatible(aiSettings, messages, temperature = 0.4) {
   if (!res.ok) {
     throw new Error(data.error?.message || data.error || `AI 直连失败 (${res.status})`);
   }
-  return data.choices?.[0]?.message?.content || '';
+  const msg = data.choices?.[0]?.message;
+  const content = msg?.content || '';
+  const reasoning = msg?.reasoning_content || '';
+  if (!content && !reasoning) throw new Error('模型未返回有效内容');
+  return { content: content || reasoning, reasoning };
+}
+
+export async function chatWithLongevityAgent({ userText, history = [], rhythm, stats, settings }) {
+  if (!hasCustomAiConfig(settings?.ai)) {
+    return null;
+  }
+
+  const sysPrompt = `你是「大睡食堂」手机端延年益寿 Agent（理念：电脑端 Agent 负责 Coding，手机端 Agent 负责帮助人们延年益寿，管好饮食、喝水与睡眠）。
+用户此刻实时身体状态：
+- 目标大睡时间：${settings.bedtime}（晚饭最晚封筷线：${rhythm.milestones[2]?.time}，距大睡还有 ${Math.round(rhythm.minsToBed)} 分钟）
+- 今日喝水：${stats.waterMl} / ${settings.waterGoalMl} ml
+- 今日蔬菜：${stats.veggieG} / ${settings.veggieGoalG} g
+- 今日蛋白：${stats.proteinG} / ${settings.proteinGoalG} g
+- 封筷状态：${stats.dinnerDone ? '已封筷' : '未封筷'}，大睡打卡：${stats.sleepReady ? '已打卡' : '未打卡'}
+
+请用温暖、干练、不啰嗦的口吻回复用户，并根据用户意图决定是否触发 App 原生工具。
+必须严格只输出 JSON（不要 markdown 代码块）：
+{
+  "reply": "给用户的自然语言回复（60~140字，简洁有温度、贴合当前身体数据）",
+  "tool": "none | add_water | add_veggie | add_protein | checkin_dinner | checkin_sleep | recommend_takeout | recommend_cook | generate_fridge | show_grocery | open_poster | auto_order",
+  "args": {
+    "ml": 250,
+    "grams": 150,
+    "budget": 35,
+    "query": "关键词或偏好",
+    "platform": "meituan | eleme | jd",
+    "keyword": "潮汕牛肉粿条",
+    "orderNote": "少油少盐免辣，加一份青菜"
+  }
+}
+规则：
+- 用户想点外卖/太累不想做饭 -> tool="recommend_takeout"（如果用户明确说“立刻帮我自动点美团xxx” -> tool="auto_order"）
+- 用户想自己做饭/求菜谱 -> tool="recommend_cook"
+- 用户报出冰箱剩菜 -> tool="generate_fridge" 且 args.query 填剩菜名
+- 用户说喝了水 -> tool="add_water" 且 args.ml 填毫升数
+- 用户闲聊养生/失眠/能不能喝咖啡/怎么吃长寿 -> tool="none"，认真专业作答。`;
+
+  const recentMsgs = history
+    .slice(-6)
+    .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 300) }))
+    .filter((m) => m.content);
+
+  const { content, reasoning } = await callOpenAiCompatible(
+    settings.ai,
+    [{ role: 'system', content: sysPrompt }, ...recentMsgs, { role: 'user', content: userText }],
+    0.45
+  );
+
+  try {
+    const parsed = extractJsonObject(content);
+    return {
+      reply: String(parsed.reply || '').trim() || content.trim(),
+      tool: String(parsed.tool || 'none'),
+      args: parsed.args && typeof parsed.args === 'object' ? parsed.args : {},
+      reasoning,
+      model: settings.ai.model,
+    };
+  } catch {
+    return {
+      reply: content.trim(),
+      tool: 'none',
+      args: {},
+      reasoning,
+      model: settings.ai.model,
+    };
+  }
 }
 
 function extractJsonObject(text) {
@@ -215,7 +287,7 @@ export async function parseRecipeInput({ text, url, imageDataUrl, aiSettings }) 
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userContent },
     ]);
-    const parsed = extractJsonObject(rawReply);
+    const parsed = extractJsonObject(rawReply.content);
     return { recipe: sanitizeRecipeObject(parsed, sourceLabel), mode: 'llm' };
   }
 
@@ -341,7 +413,7 @@ export async function generateFridgeRecipe({ fridgeItems, aiSettings }) {
   "steps": ["步骤1", "步骤2"]
 }`;
     const reply = await callOpenAiCompatible(aiSettings, [{ role: 'user', content: prompt }], 0.6);
-    return { recipe: sanitizeRecipeObject(extractJsonObject(reply), 'AI 冰箱清库存'), mode: 'llm' };
+    return { recipe: sanitizeRecipeObject(extractJsonObject(reply.content), 'AI 冰箱清库存'), mode: 'llm' };
   }
 
   // Offline deterministic fridge composer
@@ -414,7 +486,7 @@ ${JSON.stringify({
 })}
 严格返回改写后的 JSON（字段包含 title, subtitle, servings, cookMinutes, calories, proteinGrams, veggieGrams, sleepScore, sleepTip, tags, ingredients, steps），不要输出任何额外说明。`;
     const reply = await callOpenAiCompatible(aiSettings, [{ role: 'user', content: prompt }], 0.5);
-    const rewritten = sanitizeRecipeObject(extractJsonObject(reply), `AI 魔改 · ${modeMeta.label}`);
+    const rewritten = sanitizeRecipeObject(extractJsonObject(reply.content), `AI 魔改 · ${modeMeta.label}`);
     return { recipe: rewritten, mode: 'llm' };
   }
 

@@ -52,17 +52,14 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-apk
-          name: 大睡食堂 DaShui Kitchen v2.0.0 (DSH-Go 级丝滑界面 + 发光可视光标自动点外卖)
+          tag_name: v2.1.0-apk
+          name: 大睡食堂 DaShui Kitchen v2.1.0 (真·AI 对话大脑 + 修复美团外卖无障碍识别)
           body: |
-            🌙 **大睡食堂 · DaShui Kitchen v2.0.0 丝滑旗舰版**
+            🌙 **大睡食堂 · DaShui Kitchen v2.1.0**
 
-            > AI 时代身体最重要：电脑端 Agent 负责 Coding，手机端 Agent 负责延年益寿（饮食、喝水、睡眠）。
-
-            - 🎨 **全面重塑 Apple / DSH-Go 级丝滑前端**：清零系统 Emoji 杂乱感，全套 1.85px 纤细矢量 SVG 图标、通透毛玻璃与层次留白、弹簧微动效、6 套主题色（雾蓝/陶土/松石/鼠尾草/琥珀/石墨）、深邃 OLED 暗黑模式、自定义分段胶囊告别丑陋原生下拉框
-            - 🐹 **活桌宠「大睡卡皮巴拉」**：果冻弹性动效、打盹呼吸、干活摆动、喝水打卡冒泡欢呼、三连击挠痒痒
-            - ✨ **新增发光可视光标 + 贴顶灵动悬浮条**：自动点外卖点击前先展示发光圆环锁定目标、二次复核安全护栏后落点，付款前强制停手交还本人确认
-            - 📸 **全真实美食实拍图 + 3:4 高清小红书海报 + ~7MB 极轻安装包**
+            - 🛠️ **修复美团外卖无障碍卡住问题**：通过 `getWindows()` 精准定位前台外卖应用窗口（不再被自身悬浮条干扰），精准点击美团搜索框 `txt_search_normal`，并将悬浮「停止」条移至底部导航栏上方，彻底不挡顶部搜索栏！
+            - 🧠 **首页对话升级为真·AI Tool-Calling 大脑**：兼容火山方舟 DeepSeek V4.1（带折叠思考链 `reasoning_content` 展示）、DeepSeek 官方、通义千问、Gemini、Ollama；支持自然语言直接驱动喝水、排菜、清冰箱、一键启动外卖自动点单。
+            - 📋 **设置页新增一键粘贴 `.env` 自动解析配置**，安全存本机、零密钥泄露。
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

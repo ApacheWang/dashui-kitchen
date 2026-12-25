@@ -16,6 +16,7 @@ import {
   parseRecipeInput,
   generateFridgeRecipe,
   rewriteRecipe,
+  chatWithLongevityAgent,
   REWRITE_MODES,
 } from './ai-engine.js';
 import {
@@ -444,6 +445,108 @@ async function handleAgentMessage(rawInput) {
       setPetMood('happy', `已收录「${parsed.recipe.title.slice(0, 10)}」`, 'recipes');
       renderToday();
       return;
+    }
+
+    // Real LLM Longevity Brain (when user configured API key in Settings!)
+    if (state.settings.ai?.baseUrl && state.settings.ai?.model && state.settings.ai?.apiKey) {
+      setPetMood('busy', `正在调用 ${state.settings.ai.model} 深度思考…`);
+      const brain = await chatWithLongevityAgent({
+        userText: text,
+        history: chatMessages.slice(0, -1),
+        rhythm,
+        stats,
+        settings: state.settings,
+      });
+
+      if (brain) {
+        let extraHtml = '';
+        let traceSummary = `${brain.model} 思考完成`;
+        const args = brain.args || {};
+
+        if (brain.tool === 'add_water') {
+          const add = Math.min(2000, Math.max(50, Number(args.ml) || 250));
+          const log = ensureTodayLog(state);
+          log.waterMl = (log.waterMl || 0) + add;
+          saveState(state);
+          traceSummary += ` · 自动记录大水 +${add}ml`;
+        } else if (brain.tool === 'add_veggie') {
+          const add = Math.min(1000, Math.max(50, Number(args.grams) || 150));
+          const log = ensureTodayLog(state);
+          log.extraVeggieG = (log.extraVeggieG || 0) + add;
+          saveState(state);
+          traceSummary += ` · 记录大菜 +${add}g`;
+        } else if (brain.tool === 'add_protein') {
+          const add = Math.min(200, Math.max(5, Number(args.grams) || 20));
+          const log = ensureTodayLog(state);
+          log.extraProteinG = (log.extraProteinG || 0) + add;
+          saveState(state);
+          traceSummary += ` · 记录蛋白 +${add}g`;
+        } else if (brain.tool === 'checkin_dinner') {
+          const log = ensureTodayLog(state);
+          log.dinnerDone = true;
+          saveState(state);
+          traceSummary += ' · 已打卡今晚封筷';
+        } else if (brain.tool === 'checkin_sleep') {
+          const log = ensureTodayLog(state);
+          log.sleepReady = true;
+          saveState(state);
+          traceSummary += ' · 已打卡准备大睡';
+        } else if (brain.tool === 'recommend_takeout') {
+          const res = runLocalFoodAgent({
+            mode: 'takeout',
+            budget: Number(args.budget) || budget,
+            userNote: args.query || text,
+            rhythm,
+            todayStats: stats,
+            recipes: state.recipes,
+            settings: state.settings,
+          });
+          extraHtml = buildTakeoutCardsHtml(res);
+          traceSummary += ` · 匹配 3 套大睡友好外卖（预算 ¥${Number(args.budget) || budget}）`;
+        } else if (brain.tool === 'recommend_cook') {
+          const res = runLocalFoodAgent({
+            mode: 'cook',
+            budget: Number(args.budget) || budget,
+            userNote: args.query || text,
+            rhythm,
+            todayStats: stats,
+            recipes: state.recipes,
+            settings: state.settings,
+          });
+          extraHtml = buildRecipeCardsHtml(res.topRecipes);
+          traceSummary += ' · 匹配快手大睡菜谱';
+        } else if (brain.tool === 'generate_fridge') {
+          const gen = await generateFridgeRecipe({ fridgeItems: args.query || text, aiSettings: state.settings.ai });
+          state.recipes.unshift(gen.recipe);
+          saveState(state);
+          updateNavBadges();
+          extraHtml = buildRecipeCardsHtml([gen.recipe]);
+          traceSummary += ' · 生成冰箱清库存菜谱';
+        } else if (brain.tool === 'show_grocery') {
+          extraHtml = `<div class="btn-row"><button class="accent-btn sm" data-tab="grocery">打开买菜清单</button><button class="soft-btn sm" id="btn-inline-copy-grocery">复制发微信</button></div>`;
+          traceSummary += ' · 调出本周买菜清单';
+        } else if (brain.tool === 'open_poster') {
+          extraHtml = `<div class="btn-row"><button class="accent-btn sm" data-tab="studio">打开 3:4 战报海报工坊</button></div>`;
+          traceSummary += ' · 准备生成大睡海报';
+        } else if (brain.tool === 'auto_order') {
+          const plat = args.platform || PLATFORM_OPTIONS[selectedPlatformIdx]?.id || 'meituan';
+          const kw = args.keyword || args.query || '潮汕牛肉粿条';
+          const note = args.orderNote || '少油少盐免辣，加一份青菜';
+          extraHtml = `<div class="btn-row"><button type="button" class="auto-order-cta" data-auto-order="1" data-keyword="${esc(kw)}" data-dish="${esc(kw)}" data-note="${esc(note)}">${ICONS.bolt(15)} 立即拉起自动点「${esc(kw)}」到付款页</button></div>`;
+          traceSummary += ` · 已准备好自动点单「${kw}」`;
+        }
+
+        chatMessages.push({
+          role: 'agent',
+          traceSummary,
+          traceDetail: brain.reasoning || `模型：${brain.model} · 工具：${brain.tool}`,
+          text: brain.reply,
+          html: extraHtml,
+        });
+        setPetMood('happy', brain.tool === 'none' ? '思考完啦，照顾好身体最重要' : '已帮你处理好啦！');
+        renderToday();
+        return;
+      }
     }
 
     if (/喝水|喝了.*水|大水|ml|毫升/.test(text) && !/外卖|菜|吃/.test(text)) {
@@ -1516,7 +1619,26 @@ function bindEvents() {
     };
     saveState(state);
     refreshTakeoutAgentBar();
-    showToast('模型配置已保存（仅存本机）');
+    showToast('AI 大脑配置已保存，首页对话与看屏点外卖已激活！');
+  });
+  $('#btn-parse-env').addEventListener('click', () => {
+    const raw = $('#ai-env-paste')?.value || '';
+    const baseMatch = raw.match(/(?:LLM_API_BASE|OPENAI_BASE_URL|API_BASE)\s*=\s*([^\s#]+)/i);
+    const keyMatch = raw.match(/(?:LLM_API_KEY|OPENAI_API_KEY|API_KEY)\s*=\s*([^\s#]+)/i);
+    const modelMatch = raw.match(/(?:LLM_CHAT_MODEL|LLM_FAST_MODEL|OPENAI_MODEL|MODEL)\s*=\s*([^\s#]+)/i);
+    if (!baseMatch && !keyMatch && !modelMatch) {
+      showToast('未识别到 LLM_API_BASE / LLM_API_KEY / LLM_CHAT_MODEL');
+      return;
+    }
+    if (baseMatch) $('#ai-base-url').value = baseMatch[1].replace(/^["']|["']$/g, '');
+    if (keyMatch) $('#ai-api-key').value = keyMatch[1].replace(/^["']|["']$/g, '');
+    if (modelMatch) $('#ai-model').value = modelMatch[1].replace(/^["']|["']$/g, '');
+    $('#ai-settings-form').requestSubmit();
+  });
+  $('#btn-fill-volc').addEventListener('click', () => {
+    $('#ai-base-url').value = 'https://ark.cn-beijing.volces.com/api/coding/v3';
+    $('#ai-model').value = 'deepseek-v4.1-flash';
+    showToast('已填入火山方舟 DeepSeek V4.1 模板，补上 API Key 保存即可');
   });
   $('#btn-fill-deepseek').addEventListener('click', () => { $('#ai-base-url').value = 'https://api.deepseek.com/v1'; $('#ai-model').value = 'deepseek-chat'; showToast('已填入 DeepSeek 模板'); });
   $('#btn-fill-ollama').addEventListener('click', () => { $('#ai-base-url').value = 'http://127.0.0.1:11434/v1'; $('#ai-model').value = 'qwen2.5:7b'; $('#ai-api-key').value = 'ollama'; showToast('已填入本地 Ollama 模板'); });

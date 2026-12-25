@@ -401,17 +401,23 @@
               </div>
 
               <div class="surface-card">
-                <h3 class="card-title">连接大模型（BYOK · 可选）</h3>
-                <p class="muted-sm">填入 OpenAI 兼容接口（DeepSeek / 通义千问 / Gemini / 本地 Ollama）解锁 AI 看屏自动点外卖与截图识菜谱。</p>
+                <h3 class="card-title">连接大模型（BYOK · 赋予手机真智能）</h3>
+                <p class="muted-sm">支持火山方舟（DeepSeek V4.1）、DeepSeek 官方、通义千问、Gemini 或本地 Ollama。填入后自动解锁 <strong>真·AI 对话工具调用 + AI 看屏自动点外卖</strong>。</p>
                 <form id="ai-settings-form" class="form-stack">
-                  <label><span>API Base URL</span><input type="url" id="ai-base-url" placeholder="https://api.deepseek.com/v1" /></label>
-                  <label><span>Model</span><input type="text" id="ai-model" placeholder="deepseek-chat / qwen-vl-max" /></label>
-                  <label><span>API Key（仅存本机）</span><input type="password" id="ai-api-key" placeholder="sk-..." /></label>
+                  <label>
+                    <span>一键粘贴 .env 配置（可选，自动识别 URL / Key / 模型）</span>
+                    <textarea id="ai-env-paste" rows="2" placeholder="可直接粘贴 LLM_API_BASE=... / LLM_API_KEY=... / LLM_CHAT_MODEL=..."></textarea>
+                  </label>
+                  <label><span>API Base URL</span><input type="url" id="ai-base-url" placeholder="https://ark.cn-beijing.volces.com/api/coding/v3" /></label>
+                  <label><span>Model（日常快模型）</span><input type="text" id="ai-model" placeholder="deepseek-v4.1-flash" /></label>
+                  <label><span>API Key（仅存本机，绝不上传）</span><input type="password" id="ai-api-key" placeholder="sk-... 或火山方舟 Key" /></label>
                   <label class="checkbox-row"><input type="checkbox" id="ai-use-proxy" checked /><span>网页版走本机代理（Android 原生 App 自动直连）</span></label>
                   <div class="btn-row">
-                    <button type="submit" class="accent-btn sm">保存配置</button>
+                    <button type="submit" class="accent-btn sm">保存并启用大脑</button>
+                    <button type="button" class="soft-btn sm" id="btn-parse-env">解析 .env</button>
+                    <button type="button" class="soft-btn sm" id="btn-fill-volc">火山 DeepSeek V4.1</button>
                     <button type="button" class="soft-btn sm" id="btn-fill-deepseek">DeepSeek</button>
-                    <button type="button" class="soft-btn sm" id="btn-fill-ollama">本地 Ollama</button>
+                    <button type="button" class="soft-btn sm" id="btn-fill-ollama">Ollama</button>
                   </div>
                 </form>
               </div>
